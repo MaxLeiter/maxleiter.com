@@ -34,9 +34,8 @@ export interface ProjectCard {
   name: string
   description: string
   link: string
-  start: number
-  /** Absent while the project is still running. */
-  end?: number
+  /** `2021`, `2022–2023` or `2016–now`. */
+  years: string
 }
 
 /** The minimum an entry needs for `entryHref` to place it. */

@@ -8,9 +8,9 @@
       "canonical": "https://maxleiter.com",
       "ogImage": "https://maxleiter.com/opengraph-image.png",
       "noindex": false,
-      "textHash": "49969c6c8c6407ff",
+      "textHash": "8af64a02319e799c",
       "codeHash": "e3b0c44298fc1c14",
-      "partialBytes": 29161
+      "partialBytes": 27000
     },
     {
       "path": "/404",
@@ -868,7 +868,7 @@
       "noindex": false,
       "textHash": "b2f4e34642133817",
       "codeHash": "e3b0c44298fc1c14",
-      "partialBytes": 14001
+      "partialBytes": 9411
     },
     {
       "path": "/projects/embed",

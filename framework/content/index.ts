@@ -382,10 +382,7 @@ export function toProjectCard(project: Project): ProjectCard {
     name: project.title,
     description: project.description,
     link: project.href,
-    start: earliestYear(project.years),
-    end: project.years.includes('present')
-      ? undefined
-      : latestYear(project.years),
+    years: project.years.join('–').replace('present', 'now'),
   }
 }
 

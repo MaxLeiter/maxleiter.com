@@ -205,7 +205,7 @@ function WidgetRecentPosts({
 
 function WidgetTopProjects({
   projects,
-  limit = 5,
+  limit = 6,
 }: {
   projects: ProjectCard[]
   limit?: number
@@ -218,7 +218,7 @@ function WidgetTopProjects({
       total={projects.length}
     >
       <div className="pt-1">
-        <ProjectList projects={projects} widget={limit} />
+        <ProjectList projects={projects.slice(0, limit)} widget />
       </div>
     </Widget>
   )

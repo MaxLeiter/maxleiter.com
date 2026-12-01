@@ -2,9 +2,9 @@ import type { ReactNode } from 'react'
 import { entryHref, type ListEntry, type ProjectCard } from '@lib/types'
 
 /**
- * The two kinds of list. Things to read are a directory listing, one dated
- * line each. Projects are a process monitor, one bar each for the years they
- * ran. The desktop's widgets and the list pages render the same rows.
+ * The two kinds of list, told apart the way `ls` does it. Things to read are
+ * files, one dated line each. Projects are directories, bold and blue. The
+ * desktop's widgets and the list pages render the same rows.
  */
 
 interface RowProps {
@@ -52,33 +52,26 @@ function Row({
 }
 
 /**
- * A link off the site is written the way `ls -l` writes a symlink. The tag
- * stays outside the heading: the desktop titles a window with its text.
+ * A link off the site is written the way `ls -l` writes a symlink. It stays
+ * outside the heading: the desktop titles a window with the heading's text.
  */
-function Name({
-  href,
-  title,
-  heading: Heading = 'h2',
-  tag,
-}: RowProps & { tag?: string }) {
+function Suffix({ href, tag }: { href: string; tag?: string }) {
   const host = hostOf(href)
-  const note = host || tag
+  if (!host && !tag) return null
   return (
     <>
-      <Heading className="inline text-(--fg)">{title}</Heading>
-      {note && ' '}
-      {note && (
-        <span className={`whitespace-nowrap ${SMALL}`}>
-          {host && <span aria-hidden>→ </span>}
-          {note}
-        </span>
-      )}
+      {' '}
+      <span className={`whitespace-nowrap ${SMALL}`}>
+        {host && <span aria-hidden>→ </span>}
+        {host || tag}
+      </span>
     </>
   )
 }
 
 export function FileRow({
   column,
+  heading: Heading = 'h2',
   ...row
 }: RowProps & {
   /** The fixed-width first column: a date, a running time. */
@@ -94,7 +87,8 @@ export function FileRow({
         <span className={`shrink-0 whitespace-pre ${SMALL}`}>{column}</span>
       )}
       <div className="min-w-0">
-        <Name {...row} />
+        <Heading className="inline text-(--fg)">{row.title}</Heading>
+        <Suffix {...row} />
         {row.description && (
           <p className={`font-sans ${DIM}`}>{row.description}</p>
         )}
@@ -122,60 +116,40 @@ export function PostRow({
   )
 }
 
-/**
- * The years every bar is drawn against. Read off the projects rather than the
- * clock, so the output does not change on January 1st.
- */
-function yearsOf(projects: ProjectCard[]): number[] {
-  const first = Math.min(...projects.map(({ start }) => start))
-  const last = Math.max(...projects.map(({ start, end }) => end ?? start))
-  return Array.from({ length: last - first + 1 }, (_, i) => first + i)
-}
-
-function cellClass(year: number, { start, end }: ProjectCard): string {
-  if (year < start || (end && year > end)) return 'bg-(--border-color)'
-  return end ? 'bg-(--gray)' : 'bg-(--link)'
-}
-
 export function ProjectList({
   projects,
   widget,
 }: {
   projects: ProjectCard[]
-  /** How many the desktop shows. The bars still span all of them. */
-  widget?: number
+  /** On the desktop, which is too narrow for the host beside the years. */
+  widget?: boolean
 }) {
-  const years = yearsOf(projects)
+  const Heading = widget ? 'h3' : 'h2'
   return (
     <ul>
-      {projects.slice(0, widget).map((project) => {
-        const { id, name, link, description, start, end } = project
-        return (
-          <Row
-            key={id}
-            href={link}
-            className="block py-2.5 3xl:py-3"
-            data={
-              widget
-                ? { 'data-track': 'project_click', 'data-project': id }
-                : undefined
-            }
-          >
-            <Name href={link} title={name} heading={widget ? 'h3' : 'h2'} />
-            <div className={`flex items-center gap-3 my-0.5 ${SMALL}`}>
-              <div className="flex-1 flex gap-0.5 h-2 *:flex-1">
-                {years.map((year) => (
-                  <i key={year} className={cellClass(year, project)} />
-                ))}
-              </div>
-              <span className="w-[9ch]">
-                {start === end ? start : `${start}–${end ?? 'now'}`}
-              </span>
+      {projects.map(({ id, name, link, description, years }) => (
+        <Row
+          key={id}
+          href={link}
+          className="block py-2.5 3xl:py-3"
+          data={
+            widget
+              ? { 'data-track': 'project_click', 'data-project': id }
+              : undefined
+          }
+        >
+          <div className="flex items-baseline justify-between gap-4 mb-0.5">
+            <div>
+              <Heading className="inline font-semibold text-(--link)">
+                {name}
+              </Heading>
+              {!widget && <Suffix href={link} />}
             </div>
-            <p className={`font-sans ${widget ? SMALL : DIM}`}>{description}</p>
-          </Row>
-        )
-      })}
+            <span className={`shrink-0 ${SMALL}`}>{years}</span>
+          </div>
+          <p className={`font-sans ${widget ? SMALL : DIM}`}>{description}</p>
+        </Row>
+      ))}
     </ul>
   )
 }
