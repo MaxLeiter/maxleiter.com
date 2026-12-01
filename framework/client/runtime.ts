@@ -1,199 +1,224 @@
 /**
  * The whole client runtime for content pages.
  *
- * Island scheduling, the theme toggle, Cmd/Ctrl+K, delegated analytics and
- * outgoing view-transition names. No framework: these are DOM operations, and a
- * component library would cost 7-52KB to do them.
+ * Island scheduling, the theme toggle, the menubar clock, Cmd/Ctrl+K, delegated
+ * analytics and the one click listener that hands links to the router. No
+ * framework: these are DOM operations, and a component library would cost
+ * 5-52KB to do them.
  *
- * Islands are mounted through a generated wrapper that owns the `hydrate` call,
- * so preact lives in the island's shared chunk and never in this file.
- *
- * The menubar clock is NOT here. `#menubar-clock` only exists on the homepage,
- * where the desktop island hydrates over it and owns it; a second interval
- * writing `textContent` behind preact's back is one owner too many.
+ * Inlined as a classic script at the end of `<body>`, so it runs while the
+ * parser is still on the page rather than after it, which is what lets it write
+ * the clock before first paint. Islands are mounted through a generated wrapper
+ * that owns the `hydrate` call, so preact lives in the islands' shared chunk
+ * and never in this file.
  */
+
+/** The router's hashed URL, substituted by framework/assets/client.ts. */
+declare const ROUTER_URL: string
+/**
+ * True in the build for `/embed` documents, which is islands and nothing else.
+ * An embed lives in a desktop window's iframe: it has no menubar or palette,
+ * and its links carry `<base target="_top">` and must reach the browser.
+ */
+declare const EMBED: boolean
 
 /** The generated island entry returns its own teardown. */
-type Mount = (el: HTMLElement, props: unknown) => void | (() => void)
+type Mount = (el: HTMLElement, props: unknown) => () => void
 
-/** Island name -> hashed module URL, merged across every page visited. */
-const modules: Record<string, string> = {}
+const $ = <T extends HTMLElement>(selector: string) =>
+  document.querySelector<T>(selector)
 
-function readIslandModules(): void {
-  const el = document.getElementById('__islands')
-  try {
-    if (el) Object.assign(modules, JSON.parse(el.textContent || '{}'))
-  } catch {
-    // A malformed map means no islands mount; the fallbacks still render.
-  }
-}
-readIslandModules()
+/** In every document that has a router. */
+const PALETTE = '[data-island=palette]'
 
-const mounted = new WeakSet<HTMLElement>()
-const unmounts = new Set<() => void>()
+/* ------------------------------------------------------------- islands -- */
+
+const mounted = new WeakMap<HTMLElement, Promise<void>>()
+const unmounts = new Map<HTMLElement, () => void>()
 
 /**
- * Bumped by every teardown. A dynamic import started before a navigation must
- * not hydrate into the detached element it was scheduled for once the page has
- * been swapped out from under it.
- */
-let generation = 0
-
-async function mount(el: HTMLElement): Promise<void> {
-  if (mounted.has(el)) return
-  mounted.add(el)
-  const url = modules[el.dataset.island || '']
-  if (!url) return
-  let props: unknown
-  try {
-    props = el.dataset.props ? JSON.parse(el.dataset.props) : undefined
-  } catch {
-    props = undefined
-  }
-  const era = generation
-  const mod = (await import(/* @vite-ignore */ url)) as { default: Mount }
-  if (era !== generation) return
-  const dispose = mod.default(el, props)
-  if (typeof dispose === 'function') unmounts.add(dispose)
-}
-
-/**
- * One IntersectionObserver for every `visible` island on the page, not one
- * each. `rootMargin` starts the import before the island reaches the viewport.
+ * `data-src` lists the island's entry and then every chunk it statically
+ * imports. Importing them together makes the load one round trip; importing
+ * the entry alone discovers preact only after the entry has arrived.
  *
- * The target is always the island element itself. An earlier version observed
- * `el.parentElement` whenever the island's rect had zero width or height, on
- * the belief that a zero-area target never intersects. It does: the spec sets
- * `isIntersecting` when the target and the root overlap or are edge-adjacent
- * "even if the intersection has zero area". The workaround's real effect was to
- * turn `visible` into `load` for the shot grid, whose island is a fragment
- * sibling of the grid, so its parent spans the entire article.
+ * An import that resolves after a navigation finds its element detached and
+ * mounts nothing.
  */
-let visibleObserver: IntersectionObserver | null = null
-
-function observeForVisibility(el: HTMLElement): void {
-  visibleObserver ||= new IntersectionObserver(
-    (entries) => {
-      for (const entry of entries) {
-        if (!entry.isIntersecting) continue
-        visibleObserver?.unobserve(entry.target)
-        void mount(entry.target as HTMLElement)
+function mount(el: HTMLElement): Promise<void> {
+  let pending = mounted.get(el)
+  if (!pending) {
+    pending = Promise.all(
+      (el.dataset.src as string)
+        .split(' ')
+        .map((url) => import(url) as Promise<{ default: Mount }>),
+    ).then(([entry]) => {
+      if (el.isConnected) {
+        unmounts.set(
+          el,
+          entry.default(el, JSON.parse(el.dataset.props || '{}')),
+        )
       }
-    },
-    { rootMargin: '200px' },
-  )
-  visibleObserver.observe(el)
+    })
+    mounted.set(el, pending)
+  }
+  return pending
 }
 
-function mountOnInteraction(el: HTMLElement): void {
-  for (const type of ['pointerenter', 'pointerdown', 'focusin', 'keydown']) {
-    el.addEventListener(type, () => void mount(el), {
-      once: true,
-      passive: true,
+/**
+ * One IntersectionObserver for every `visible` island. `rootMargin` starts the
+ * import before the island reaches the viewport. A zero-area target still
+ * intersects, per spec, which is what the shot grid's empty island relies on.
+ */
+const visible = new IntersectionObserver(
+  (entries) => {
+    for (const entry of entries) {
+      if (entry.isIntersecting) void mount(entry.target as HTMLElement)
+    }
+  },
+  { rootMargin: '200px' },
+)
+
+/** Writes `#menubar-clock`, which only the homepage has. */
+function tick(): void {
+  const clock = $('#menubar-clock')
+  if (clock) {
+    clock.textContent = new Date().toLocaleTimeString([], {
+      hour: '2-digit',
+      minute: '2-digit',
     })
   }
 }
 
 /**
  * An island with no `data-on` is mounted by name instead: the command palette
- * renders `hidden`, so no trigger listener on it could ever fire, and
- * `openPalette()` below is its only path in.
+ * renders `hidden`, and `openPalette()` below is its only path in.
  */
-function schedule(el: HTMLElement): void {
-  const on = el.dataset.on
-  if (on === 'load') {
-    // After first paint, not during it. This runtime is an inline module, so
-    // it runs before the browser has painted anything; starting the desktop's
-    // 48 KB import here put all of it on the homepage's critical path, for an
-    // island whose markup is already server-rendered and already reads as
-    // links. rAF fires before the paint, the `setTimeout` after it.
-    requestAnimationFrame(() => setTimeout(() => void mount(el), 0))
-  } else if (on === 'visible') {
-    observeForVisibility(el)
-    // Belt and braces. `mount` is idempotent, so an island the observer never
-    // reports -- a tab that is never painted, a fallback the layout gives no
-    // box -- still mounts the moment someone touches it. Only reachable for an
-    // island whose fallback has area; the shot grid's is empty by design, and
-    // the observer is its only path.
-    mountOnInteraction(el)
-  }
-}
-
-function scheduleIslands(): void {
-  for (const el of document.querySelectorAll<HTMLElement>('[data-island]')) {
-    schedule(el)
+function setup(): void {
+  if (!EMBED) tick()
+  for (const el of document.querySelectorAll<HTMLElement>('[data-on]')) {
+    if (el.dataset.on === 'visible') {
+      visible.observe(el)
+      // Belt and braces for an island the observer never reports, such as one
+      // in a tab that is never painted. `mount` is idempotent.
+      for (const type of ['pointerenter', 'pointerdown', 'focusin']) {
+        el.addEventListener(type, () => void mount(el), { once: true })
+      }
+    } else {
+      // `load`: after first paint, not during it. rAF fires before the paint,
+      // the timeout after it. Gated on `data-media` when there is one, except
+      // that a query string is always for an island to read (`?openPost`).
+      const media = matchMedia(el.dataset.media || 'all')
+      media.onchange = () =>
+        (media.matches || location.search) &&
+        el.isConnected &&
+        requestAnimationFrame(() => setTimeout(mount, 0, el))
+      ;(media.onchange as () => void)()
+    }
   }
 }
 
 /**
- * Unmounts every island before the router replaces the body.
- *
- * Islands register listeners on `window` and `document` -- the desktop's Ctrl+W
- * handler, its breakpoint and clock subscriptions -- which outlive their own
- * DOM. Without this they would accumulate one set per navigation.
+ * Unmounts the page's islands before the router replaces the body: they
+ * register listeners on `window` and `document` that outlive their own DOM.
+ * The palette is shell rather than page, so it survives the swap, closed.
  */
-function unmountIslands(): void {
-  generation++
-  for (const dispose of unmounts) {
+function teardown(): void {
+  visible.disconnect()
+  ;($(PALETTE) as HTMLElement).hidden = true
+  for (const [el, dispose] of unmounts) {
+    if (!el.dataset.on) continue
+    unmounts.delete(el)
     try {
       dispose()
     } catch {
       // A failed teardown must not stop the rest, or the navigation.
     }
   }
-  unmounts.clear()
-  visibleObserver?.disconnect()
-  visibleObserver = null
 }
 
-function adoptIslands(): void {
-  readIslandModules()
-  scheduleIslands()
-}
-
-scheduleIslands()
+// On the minute, rather than every sixty seconds from whenever this ran.
+const everyMinute = () =>
+  setTimeout(
+    () => {
+      tick()
+      everyMinute()
+    },
+    60_000 - (Date.now() % 60_000),
+  )
 
 /* ------------------------------------------------------------- palette -- */
 
-function openPalette(): void {
-  const el = document.querySelector<HTMLElement>('[data-island="palette"]')
-  if (!el) return
+function openPalette(event: Event): void {
+  event.preventDefault()
+  const el = $(PALETTE) as HTMLElement
   el.hidden = false
   // Focus first so typing is never swallowed while the module loads.
-  el.querySelector<HTMLInputElement>('[data-palette-input]')?.focus()
-  void mount(el)
+  el.querySelector('input')?.focus()
+  // Unmounted, the overlay covers the page with nothing listening for Escape.
+  mount(el).catch(() => {
+    el.hidden = true
+    mounted.delete(el)
+  })
 }
 
-addEventListener('keydown', (event) => {
+function onKeydown(event: KeyboardEvent): void {
   // toLowerCase, so Caps Lock ('K') still opens it; shift stays excluded so
-  // Cmd+Shift+K keeps meaning whatever the browser says it means.
+  // Cmd+Shift+K keeps meaning whatever the browser says it means. `key` is
+  // undefined on the keydown Chrome synthesises for autofill.
   if (
     (event.metaKey || event.ctrlKey) &&
     !event.shiftKey &&
-    event.key.toLowerCase() === 'k'
+    event.key?.toLowerCase() === 'k'
   ) {
-    event.preventDefault()
-    openPalette()
+    openPalette(event)
   }
-})
+}
 
-/* ---------------------------------------------------- theme, analytics -- */
+/* -------------------------------------------------------------- router -- */
+
+/**
+ * The one definition of "the router handles that link", shared by the click
+ * listener below and the router's prefetch triggers.
+ *
+ * Everything it rejects stays a normal browser navigation: another origin, a
+ * download, a new tab, an in-page anchor, anything opted out with
+ * `data-no-router`, and a file. A last segment with a dot in it is a file by
+ * the same rule `staticPathFor` writes the output with; without that check the
+ * footer's `/feed.xml` link is prefetched as if it were a page.
+ */
+function routable(target: EventTarget | null): HTMLAnchorElement | undefined {
+  // Not every event target is an Element: a capture-phase pointer event can be
+  // dispatched at `document` itself, which has no `closest`.
+  const link = (target as Element | null)?.closest?.('a')
+  if (
+    link?.origin === location.origin &&
+    !link.matches(
+      '[target]:not([target=_self]),[download],[rel~=external],[data-no-router],[data-no-router] *',
+    ) &&
+    !/\.[^/]*$/.test(link.pathname) &&
+    !(link.hash && link.pathname === location.pathname)
+  ) {
+    return link
+  }
+}
+
+/** Resolves to the function a link click calls. */
+let router: Promise<ReturnType<(typeof import('./router'))['install']>>
+
+/* ------------------------------------- theme, analytics, navigation -- */
 
 interface VercelAnalytics {
   (event: 'event', payload: { name: string; data?: unknown }): void
 }
 
-document.addEventListener('click', (event) => {
-  const target = event.target as Element | null
-  if (!target) return
+function onClick(event: MouseEvent): void {
+  const target = event.target as Element
+  const closest = (name: string) =>
+    target.closest?.<HTMLElement>(`[data-${name}]`)
 
-  if (target.closest('[data-open-palette]')) {
-    event.preventDefault()
-    openPalette()
-    return
-  }
+  if (closest('open-palette')) return openPalette(event)
 
-  if (target.closest('[data-theme-toggle]')) {
+  if (closest('theme-toggle')) {
     const root = document.documentElement
     const next = root.dataset.theme === 'dark' ? 'light' : 'dark'
     try {
@@ -202,23 +227,26 @@ document.addEventListener('click', (event) => {
       // Private mode; the toggle still works for this page view.
     }
     root.dataset.theme = next
-    root.style.colorScheme = next
     // Keep the browser chrome's tint in step. Same pair as THEME_SCRIPT and
     // `--bg` in global.css.
-    document
-      .querySelector('meta[name="theme-color"]')
-      ?.setAttribute('content', next === 'light' ? '#fff' : '#000000')
+    ;($('[name=theme-color]') as HTMLMetaElement).content =
+      next === 'light' ? '#fff' : '#000'
     // Open windows iframe same-origin embeds, so their documents are ours to
     // write. Each booted from localStorage before this click and would keep
     // the old theme until reloaded.
     for (const frame of document.querySelectorAll('iframe')) {
       const doc = frame.contentDocument?.documentElement
-      if (doc) {
-        doc.dataset.theme = next
-        doc.style.colorScheme = next
-      }
+      if (doc) doc.dataset.theme = next
     }
-    return
+  }
+
+  // A control whose island may not be loaded: the calculator, on a phone,
+  // where the desktop otherwise never mounts. The island hears `wake` once it
+  // is there to hear it.
+  const wake = closest('wake')
+  if (wake) {
+    const el = $(`[data-island=${wake.dataset.wake}]`) as HTMLElement
+    void mount(el).then(() => el.dispatchEvent(new Event('wake')))
   }
 
   // `data-track` is the event name; every OTHER data attribute on the element
@@ -226,89 +254,46 @@ document.addEventListener('click', (event) => {
   // arrives as `{section}`, while `data-track-section` would arrive as
   // `{trackSection}`. Name payload attributes after the key you want.
   //
-  // `data-vt-name` is the one exception: it is the view-transition opt-in
-  // below, not analytics data, and post cards carry both attributes.
-  const tracked = target.closest<HTMLElement>('[data-track]')
+  // `data-vt-name` is the one exception: it is the view-transition opt-in, not
+  // analytics data, and post cards carry both attributes.
+  const tracked = closest('track')
   if (tracked) {
-    const va = (window as { va?: VercelAnalytics }).va
-    const { track, ...rest } = tracked.dataset
-    delete rest.vtName
-    va?.('event', { name: track as string, data: rest })
+    const { track, ...data } = tracked.dataset
+    delete data.vtName
+    ;(window as { va?: VercelAnalytics }).va?.('event', {
+      name: track as string,
+      data,
+    })
   }
-})
 
-/* -------------------------------------------------------------- router -- */
-
-/**
- * Instant navigation: the router, lazily imported, on every browser.
- *
- * An earlier version let Chrome and Edge use Speculation Rules prerender with a
- * cross-document view transition and installed the router only elsewhere. The
- * prerender was faster when it fired, but its failure mode was a full hard
- * navigation (a quick click, touch input, Chrome's prerender budget) and it
- * re-fetched the whole document, inlined CSS and runtime included, on every
- * link. The router's worst case is a 3KB partial, the same on every browser,
- * and it is one code path instead of two.
- *
- * Keep the import lazy: a static one would put the router in this inline
- * runtime on every page.
- */
-// A framed document is an `/embed` inside a desktop window. Its links carry
-// `<base target="_top">` and must reach the browser untouched; the router
-// reads the anchor's own `target`, which `<base>` does not set, and would
-// swap the new page into the frame.
-const framed = window.self !== window.top
-
-if (!framed) {
-  /**
-   * Holds a click that lands before the router chunk arrives.
-   *
-   * The import is lazy on purpose, so there is a window -- a slow connection,
-   * a tap on a link the moment the page paints -- where a click would have
-   * been a real navigation with the loading indicator the router exists to
-   * remove. This holds one, and hands it to the router the instant it loads.
-   *
-   * The eligibility rules are the conservative half of the router's own
-   * `routableLink`: anything this misses stays a real navigation, which is
-   * where it would have gone anyway.
-   */
-  let pending: { href: string; source: Element } | null = null
-
-  const hold = (event: MouseEvent) => {
-    if (event.defaultPrevented || event.button !== 0) return
-    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
-    const target = event.target instanceof Element ? event.target : null
-    const link = target?.closest<HTMLAnchorElement>('a[href]')
-    if (!link || (link.target && link.target !== '_self')) return
-    if (link.hasAttribute('download') || link.closest('[data-no-router]'))
-      return
-    if ((link.getAttribute('rel') || '').split(/\s+/).includes('external')) {
-      return
-    }
-    const url = new URL(link.href, location.href)
-    if (url.origin !== location.origin || url.hash) return
+  // Every click carrying a modifier or a non-primary button stays native,
+  // which is what keeps cmd-click and middle-click working. An island that
+  // handles a link itself prevents the default before the event bubbles here.
+  const link = routable(target)
+  if (
+    link &&
+    !event.defaultPrevented &&
+    !(event.button || event.metaKey || event.ctrlKey) &&
+    !(event.shiftKey || event.altKey)
+  ) {
     event.preventDefault()
-    pending = { href: url.href, source: link }
+    router.then(
+      (navigate) => navigate(link.href, link),
+      () => (location.href = link.href),
+    )
   }
+}
 
-  // Capture phase, so it runs before any handler that might act on the click.
-  document.addEventListener('click', hold, true)
+setup()
 
-  void import('./router')
-    .then((router) => {
-      document.removeEventListener('click', hold, true)
-      router.installRouter({ teardown: unmountIslands, setup: adoptIslands })
-      if (pending) {
-        void router.navigate(pending.href, {
-          push: true,
-          source: pending.source,
-        })
-      }
-    })
-    .catch(() => {
-      // No router means plain cross-document navigation, which always works --
-      // but a click this held has to go somewhere, or it is simply lost.
-      document.removeEventListener('click', hold, true)
-      if (pending) location.href = pending.href
-    })
+if (!EMBED) {
+  // Lazy on purpose: a static import would put the router in every document.
+  // A click that lands before it arrives waits on the promise, and one it can
+  // never arrive for becomes a plain navigation.
+  router = (import(ROUTER_URL) as Promise<typeof import('./router')>).then(
+    (module) => module.install(routable, teardown, setup),
+  )
+  everyMinute()
+  addEventListener('keydown', onKeydown)
+  document.addEventListener('click', onClick)
 }

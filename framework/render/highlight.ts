@@ -1,15 +1,15 @@
-import { bundledLanguages, createHighlighter, type Highlighter } from 'shiki'
-import { transformerStyleToClass } from '@shikijs/transformers'
+import type { Highlighter } from 'shiki'
 
 /**
- * Dual-theme syntax highlighting, reproducing bright's output shape.
+ * Dual-theme syntax highlighting.
  *
- * bright@1.0.0 rendered BOTH themes into the markup and let CSS pick one via
- * `lightSelector: '[data-theme="light"]'`. shiki does the same with
- * `defaultColor: false`, which emits `--s-light` / `--s-dark` custom properties
- * instead of a resolved color. `transformerStyleToClass` moves those inline
- * styles into shared classes: 47% smaller markup for one shared rule block
- * (design 2.4).
+ * shiki renders both themes at once with `defaultColor: false`, and
+ * `transformerStyleToClass` moves each token's pair of styles into a class
+ * named by its hash. That form is what the MDX cache stores. `compactCode`
+ * turns it into what a page ships.
+ *
+ * shiki is imported on first use: a warm build compiles nothing, and loading
+ * it and its grammars anyway was a third of that build.
  *
  * hast is walked by hand here. `unist-util-visit` is a transitive dependency
  * that pnpm does not hoist, and the server bundle keeps `packages: 'external'`,
@@ -41,45 +41,30 @@ const DARK_THEME = 'solarized-dark'
 /** Where a fence tag is a label rather than a grammar (```sidebar, ...). */
 const FALLBACK_LANG = 'text'
 
-/** The rules that switch between the two themes embedded in every block. */
-const THEME_RULES = `
-pre.shiki,
-pre.shiki span {
-  color: var(--s-dark);
-  background-color: var(--s-dark-bg);
-  font-style: var(--s-dark-font-style, inherit);
-  font-weight: var(--s-dark-font-weight, inherit);
-  text-decoration: var(--s-dark-text-decoration, inherit);
-}
-[data-theme='light'] pre.shiki,
-[data-theme='light'] pre.shiki span {
-  color: var(--s-light);
-  background-color: var(--s-light-bg);
-  font-style: var(--s-light-font-style, inherit);
-  font-weight: var(--s-light-font-weight, inherit);
-  text-decoration: var(--s-light-text-decoration, inherit);
-}
-`.trim()
-
-let highlighterPromise: Promise<Highlighter> | null = null
-
 /**
- * One highlighter for the whole build. Loading every bundled grammar costs
- * seconds, so the caller passes the fence tags it actually saw.
+ * One highlighter for the whole build, created by the first cache miss.
+ * Loading every bundled grammar costs seconds, so it loads the fence tags that
+ * appear in `sources`.
  */
-export function getHighlighter(langs: string[]): Promise<Highlighter> {
-  if (!highlighterPromise) {
-    const known = langs.filter((lang) => lang in bundledLanguages)
-    highlighterPromise = createHighlighter({
-      themes: [LIGHT_THEME, DARK_THEME],
-      langs: [...new Set([...known, FALLBACK_LANG])],
-    })
-  }
-  return highlighterPromise
+export function lazyHighlighter(sources: string[]): () => Promise<Highlighter> {
+  let highlighter: Promise<Highlighter> | undefined
+  return () =>
+    (highlighter ??= import('shiki').then(
+      ({ bundledLanguages, createHighlighter }) =>
+        createHighlighter({
+          themes: [LIGHT_THEME, DARK_THEME],
+          langs: [
+            ...collectLanguages(sources).filter(
+              (lang) => lang in bundledLanguages,
+            ),
+            FALLBACK_LANG,
+          ],
+        }),
+    ))
 }
 
 /** Fence tags appearing in the given sources. */
-export function collectLanguages(sources: string[]): string[] {
+function collectLanguages(sources: string[]): string[] {
   const found = new Set<string>()
   for (const source of sources) {
     for (const match of source.matchAll(/^```([a-zA-Z0-9_+#-]+)/gm)) {
@@ -123,12 +108,16 @@ function textOf(node: HastNode): string {
  * a file's rules be cached next to its compiled JS and replayed on a cache hit
  * without re-running shiki.
  */
-const rules = new Set<string>()
+const styles = new Map<string, Record<string, string>>()
 
 export function collectHighlightCss(css: string): void {
-  for (const rule of css.split('}')) {
-    const trimmed = rule.trim()
-    if (trimmed) rules.add(`${trimmed}}`)
+  for (const [, name, body] of css.matchAll(/\.([\w-]+)\{([^}]*)\}/g)) {
+    styles.set(
+      name,
+      Object.fromEntries(
+        body.split(';').map((decl) => decl.toLowerCase().split(':')),
+      ),
+    )
   }
 }
 
@@ -144,7 +133,10 @@ export interface HighlightPass {
  * Highlighting at the AST level rather than through a `pre` component keeps
  * the output identical for pages, embeds and the RSS feed alike.
  */
-export function createHighlightPass(highlighter: Highlighter): HighlightPass {
+export async function createHighlightPass(
+  highlighter: Highlighter,
+): Promise<HighlightPass> {
+  const { transformerStyleToClass } = await import('@shikijs/transformers')
   const styleToClass = transformerStyleToClass({ classPrefix: '__s-' })
   const loaded = new Set(highlighter.getLoadedLanguages())
 
@@ -185,11 +177,85 @@ export function createHighlightPass(highlighter: Highlighter): HighlightPass {
   }
 }
 
+const BLOCK =
+  /<pre class="shiki [^"]*?(__s-\w+)"([^>]*)><code>([^]*?)<\/code><\/pre>/g
+const TOKEN = /<span class="(__s-\w+)">([^<]*)<\/span>|<[^>]*>|([^<]+)/g
+const FONT = ['font-style', 'font-weight', 'text-decoration']
+
 /**
- * THEME_RULES plus every class any file needed, cached or freshly compiled.
- * Sorted so the sheet does not depend on the order files happened to compile
- * in, which differs between node and bun.
+ * Rewrites a page's code blocks to the least markup that paints the same
+ * pixels, and returns the rules for exactly the styles that page uses.
+ *
+ * shiki wraps every line and every token. Nothing styles a line, a token in
+ * the block's own colour can inherit it, and neighbours of one style can share
+ * a span. Names are handed out per page, in order of use, so one post's code
+ * never renames another's.
  */
-export function highlightCss(): string {
-  return `${THEME_RULES}\n${[...rules].sort().join('')}`
+export function compactCode(html: string): { html: string; css: string } {
+  const names = new Map<string, string>()
+  let root: Record<string, string> | undefined
+
+  const out = html.replace(BLOCK, (_, block: string, attrs, code: string) => {
+    const base = (root = styles.get(block) as Record<string, string>)
+    const runs: { name: string; text: string }[] = []
+    for (const [, name = '', styled, plain] of code.matchAll(TOKEN)) {
+      const text = styled ?? plain
+      if (!text) continue
+      const style = styles.get(name)
+      const inherits =
+        !style ||
+        Object.entries(style).every(([key, value]) => base[key] === value)
+      const last = runs.at(-1)
+      // Whitespace shows no colour, so it joins whatever run it follows --
+      // unless either side is underlined, which does show.
+      const blank =
+        !text.trim() &&
+        ![style, styles.get(last?.name ?? '')].some((each) =>
+          Object.keys(each ?? {}).some((key) => key.endsWith('decoration')),
+        )
+      const own = inherits ? '' : name
+      if (last && (blank || last.name === own)) last.text += text
+      else runs.push({ name: blank ? '' : own, text })
+    }
+    const spans = runs.map(({ name, text }) => {
+      if (!name) return text
+      if (!names.has(name)) names.set(name, `s${names.size.toString(36)}`)
+      return `<span class="${names.get(name)}">${text}</span>`
+    })
+    return `<pre class="shiki"${attrs}><code>${spans.join('')}</code></pre>`
+  })
+  if (!root) return { html, css: '' }
+
+  let css =
+    `.shiki{color:${root['--s-dark']};background:${root['--s-dark-bg']}}` +
+    `[data-theme=light] .shiki{color:${root['--s-light']};` +
+    `background:${root['--s-light-bg']}}` +
+    '.shiki span{color:var(--d)}[data-theme=light] .shiki span{color:var(--l)}'
+  for (const [name, short] of names) {
+    const style = styles.get(name) as Record<string, string>
+    css += `.${short}{--d:${style['--s-dark']};--l:${style['--s-light']}}`
+    for (const property of FONT) {
+      const [dark, light] = ['dark', 'light'].map(
+        (theme) => style[`--s-${theme}-${property}`] ?? 'inherit',
+      )
+      if (dark === light) {
+        if (dark !== 'inherit') css += `.${short}{${property}:${dark}}`
+        continue
+      }
+      for (const [theme, value] of Object.entries({ dark, light })) {
+        if (value === 'inherit') continue
+        css += `[data-theme=${theme}] .${short}{${property}:${value}}`
+      }
+    }
+  }
+  return { html: out, css }
+}
+
+/** Code blocks as bare text, for the feed, where no stylesheet follows them. */
+export function plainCode(html: string): string {
+  return html.replace(
+    BLOCK,
+    (_, _block, _attrs, code: string) =>
+      `<pre><code>${code.replace(/<[^>]*>/g, '')}</code></pre>`,
+  )
 }

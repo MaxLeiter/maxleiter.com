@@ -9,7 +9,7 @@ import LayoutIcon from '@components/icons/layout'
  * The MDX `<FileTree>`, as a hydratable island.
  *
  * Rendered twice from this one file: React renders it at build time inside the
- * `<Island name="file-tree">` fallback, and preact/compat renders it again on
+ * `<Island name="file-tree">` fallback, and preact renders it again on
  * screen. Both take the same serializable `tree`, so the fallback and the first
  * client render are identical and hydration patches nothing.
  *
@@ -83,7 +83,6 @@ function File({ node }: { node: FileNode }) {
             href={node.url}
             target="_blank"
             rel="noopener noreferrer"
-            className="link"
             tabIndex={0}
           >
             <span className="sr-only">{node.type} file:</span>

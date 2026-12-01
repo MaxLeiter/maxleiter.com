@@ -7,7 +7,9 @@
  * .gitignore.
  */
 @layer theme, base, components, utilities;
-@import 'tailwindcss/theme.css' layer(theme);
+/* `inline`: a utility carries its value (`padding:1rem`) instead of reading it
+   back out of a variable (`calc(var(--spacing) * 4)`). */
+@import 'tailwindcss/theme.css' layer(theme) theme(inline);
 @import 'tailwindcss/utilities.css' layer(utilities) source(none);
 @import './markdown.css';
 
@@ -60,7 +62,6 @@
 
   a {
     color: inherit;
-    -webkit-text-decoration: inherit;
     text-decoration: inherit;
   }
 
@@ -158,6 +159,15 @@
  */
 @theme {
   --breakpoint-3xl: 120rem;
+
+  /* Family names are the faces framework/assets/fonts.ts declares. Here rather
+     than in `:root` so `font-mono` reads these and not Tailwind's defaults. */
+  --font-sans:
+    'Geist', -apple-system, BlinkMacSystemFont, 'Roboto', 'Helvetica Neue',
+    sans-serif;
+  --font-mono:
+    'Geist Mono', 'SFMono-Regular', 'Consolas', 'Liberation Mono', 'Menlo',
+    monospace;
 }
 
 :root {
@@ -169,18 +179,11 @@
   --inline-radius: 5px;
   --header-height: 48px;
 
-  /* Typography */
-  --font-sans:
-    var(--font-geist-sans), -apple-system, BlinkMacSystemFont, 'Roboto',
-    'Helvetica Neue', sans-serif;
-  --font-mono:
-    var(--font-geist-mono), 'SFMono-Regular', 'Consolas', 'Liberation Mono',
-    'Menlo', monospace;
-
   /* Transitions */
   --transition: 0.1s ease-in-out;
 
   /* Dark Mode Colors */
+  color-scheme: dark;
   --bg: #000000;
   --bg-window-alpha: rgba(0, 0, 0, 0.75);
   --bg-widget: rgba(0, 0, 0, 0.3);
@@ -196,6 +199,7 @@
 }
 
 [data-theme='light'] {
+  color-scheme: light;
   --bg: #fff;
   --bg-window-alpha: rgba(255, 255, 255, 0.75);
   --bg-widget: rgba(255, 255, 255, 0.5);
@@ -210,10 +214,6 @@
   --border-color: rgba(0, 0, 0, 0.1);
 }
 
-* {
-  box-sizing: border-box;
-}
-
 ::selection {
   text-shadow: none;
   background: var(--selection);
@@ -222,8 +222,6 @@
 
 html,
 body {
-  padding: 0;
-  margin: 0;
   background: var(--bg);
   color: var(--fg);
   text-rendering: optimizeLegibility;
@@ -271,11 +269,6 @@ article a:hover {
   color: var(--link);
 }
 
-pre,
-code {
-  font-family: var(--font-mono);
-}
-
 summary {
   outline: none;
 }
@@ -284,10 +277,21 @@ details {
   border-radius: var(--radius);
   background: var(--lightest-gray);
   padding: 1rem;
-  border-radius: var(--radius);
   cursor: pointer;
 }
 
+/*
+ * Same-document view transitions: the router's page swap and the desktop's
+ * window open/close, which sets `.vt-local` so only the window takes part.
+ */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 180ms;
+}
+
+html.vt-local {
+  view-transition-name: none;
+}
 
 @media print {
   :root {

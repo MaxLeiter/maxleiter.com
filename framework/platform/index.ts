@@ -54,7 +54,7 @@ export async function runPlatformSteps(
 /** One line per step, for the build log. */
 export function formatPlatformResult(result: PlatformResult): string {
   const font = result.fonts.sizes
-    .map((f) => `${f.name} ${kb(f.before)}->${kb(f.after)}`)
+    .map((f) => `${f.name} ${kb(f.bytes)}`)
     .join(', ')
   return [
     `platform ${result.ms.toFixed(0)}ms`,

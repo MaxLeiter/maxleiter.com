@@ -1,30 +1,21 @@
 import { createHash } from 'node:crypto'
 import fs from 'node:fs/promises'
 import path from 'node:path'
-import { compile, run } from '@mdx-js/mdx'
 import * as jsxRuntime from 'react/jsx-runtime'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { createElement, type ComponentType, type ReactElement } from 'react'
-import remarkGfm from 'remark-gfm'
-import remarkFrontmatter from 'remark-frontmatter'
-import remarkToc from 'remark-toc'
-import rehypeSlug from 'rehype-slug'
-import rehypeAutolinkHeadings from 'rehype-autolink-headings'
-// @ts-expect-error the package ships no types
-import remarkA11yEmoji from '@fec/remark-a11y-emoji'
 import type { Highlighter } from 'shiki'
 import {
   collectHighlightCss,
   createHighlightPass,
-  type HighlightPass,
+  plainCode,
 } from './highlight'
 
 /**
- * MDX compiled once per file at build, not once per render.
+ * MDX compiled once per file, into a content-hash cache in `.cache/mdx/`.
  *
- * The current site runs the full unified pipeline inside the RSC renderer for
- * every page. Compiling here, with a content-hash cache in `.cache/mdx/`, is
- * the single biggest build-time lever (design 2.3).
+ * The compiler and its plugins are imported by the first cache miss, so a warm
+ * build never loads them.
  *
  * `blockJS: false` has no analogue and needs none: that flag exists because
  * next-mdx-remote@6 strips JSX attribute expressions by default, silently
@@ -33,7 +24,7 @@ import {
  */
 
 /** Bump when the plugin stack changes so stale cache entries are ignored. */
-const CACHE_VERSION = 'v3'
+const CACHE_VERSION = 'v4'
 
 export type MdxComponents = Record<string, ComponentType<never> | unknown>
 
@@ -44,12 +35,8 @@ export interface MdxCompiler {
     components: MdxComponents,
     file?: string,
   ) => Promise<ReactElement>
-  renderHtml: (
-    source: string,
-    components: MdxComponents,
-    file?: string,
-  ) => Promise<string>
-  stats: () => { hits: number; misses: number }
+  /** The body as the feed carries it. */
+  renderFeed: (source: string, siteUrl: string) => Promise<string>
 }
 
 /**
@@ -92,13 +79,20 @@ function normalizeDimension(value: unknown): string | null {
   return match ? match[1] : null
 }
 
-function remarkJsxImages() {
+/**
+ * The same goes for the other hand-written media elements, which are only
+ * renamed: `<iframe>` to `Frame` and `<video>` to `Video`.
+ */
+const RENAMED: Record<string, string> = { iframe: 'Frame', video: 'Video' }
+
+function remarkJsxMedia() {
   const walk = (node: JsxNode): void => {
-    if (
-      (node.type === 'mdxJsxFlowElement' ||
-        node.type === 'mdxJsxTextElement') &&
-      node.name === 'img'
-    ) {
+    const isJsx =
+      node.type === 'mdxJsxFlowElement' || node.type === 'mdxJsxTextElement'
+    if (isJsx && node.name && Object.hasOwn(RENAMED, node.name)) {
+      node.name = RENAMED[node.name]
+    }
+    if (isJsx && node.name === 'img') {
       node.name = 'Image'
       const attributes: JsxAttribute[] = []
       for (const attr of node.attributes ?? []) {
@@ -118,18 +112,42 @@ function remarkJsxImages() {
   }
 }
 
-function mdxOptions(pass: HighlightPass) {
-  return {
-    outputFormat: 'function-body' as const,
-    development: false,
-    remarkPlugins: [
-      remarkFrontmatter,
-      remarkGfm,
-      remarkA11yEmoji,
-      [remarkToc, { tight: true, maxDepth: 5 }],
-      remarkJsxImages,
-    ],
-    rehypePlugins: [rehypeSlug, rehypeAutolinkHeadings, pass.plugin],
+async function compileMdx(
+  source: string,
+  file: string,
+  highlighter: Highlighter,
+): Promise<CacheEntry> {
+  const [{ compile }, pass, frontmatter, gfm, emoji, toc, slug, autolink] =
+    await Promise.all([
+      import('@mdx-js/mdx'),
+      createHighlightPass(highlighter),
+      import('remark-frontmatter'),
+      import('remark-gfm'),
+      // @ts-expect-error the package ships no types
+      import('@fec/remark-a11y-emoji'),
+      import('remark-toc'),
+      import('rehype-slug'),
+      import('rehype-autolink-headings'),
+    ])
+  try {
+    const code = await compile(
+      { value: source, path: file },
+      {
+        outputFormat: 'function-body',
+        development: false,
+        remarkPlugins: [
+          frontmatter.default,
+          gfm.default,
+          emoji.default,
+          [toc.default, { tight: true, maxDepth: 5 }],
+          remarkJsxMedia,
+        ],
+        rehypePlugins: [slug.default, autolink.default, pass.plugin],
+      },
+    )
+    return { code: String(code), css: pass.css() }
+  } catch (error) {
+    throw mdxError(file, error)
   }
 }
 
@@ -140,25 +158,18 @@ interface CacheEntry {
   css: string
 }
 
+const AsyncFunction = (async () => undefined).constructor as FunctionConstructor
+
+type Content = ComponentType<{ components: MdxComponents }>
+
 export async function createMdxCompiler(
   cacheDir: string,
-  highlighter: Highlighter,
+  highlighter: () => Promise<Highlighter>,
 ): Promise<MdxCompiler> {
   const dir = path.join(cacheDir, 'mdx')
   await fs.mkdir(dir, { recursive: true })
 
-  const compiled = new Map<string, Promise<ComponentType<MdxProps>>>()
-  let hits = 0
-  let misses = 0
-
-  interface MdxProps {
-    components: MdxComponents
-  }
-
-  const load = async (
-    source: string,
-    file = 'mdx',
-  ): Promise<ComponentType<MdxProps>> => {
+  const load = async (source: string, file: string): Promise<Content> => {
     const key = createHash('sha256')
       .update(CACHE_VERSION)
       .update('\0')
@@ -173,77 +184,45 @@ export async function createMdxCompiler(
     let entry: CacheEntry
     try {
       entry = JSON.parse(await fs.readFile(cacheFile, 'utf8')) as CacheEntry
-      hits += 1
     } catch {
-      misses += 1
-      const pass = createHighlightPass(highlighter)
-      let code: string
-      try {
-        code = String(
-          await compile({ value: source, path: file }, mdxOptions(pass)),
-        )
-      } catch (error) {
-        throw mdxError(file, error)
-      }
-      entry = { code, css: pass.css() }
+      entry = await compileMdx(source, file, await highlighter())
       await fs.writeFile(cacheFile, JSON.stringify(entry))
     }
     collectHighlightCss(entry.css)
 
-    const mod = await run(entry.code, {
+    // What @mdx-js/mdx's `run` is, without importing the compiler for it.
+    // Async, because an `import` in a post compiles to `await import()`.
+    const mod = (await new AsyncFunction(entry.code)({
       ...jsxRuntime,
       baseUrl: import.meta.url,
-    })
-    return mod.default as ComponentType<MdxProps>
+    })) as { default: Content }
+    return mod.default
   }
 
-  const componentFor = (source: string, file?: string) => {
-    // Two pages can render the same body (a post and its embed variant); the
-    // in-process map keeps that to one compile.
-    const key = createHash('sha256').update(source).digest('hex')
-    let existing = compiled.get(key)
+  // A post, its embed and its feed item are one body, and one compile.
+  const compiled = new Map<string, Promise<Content>>()
+  const componentFor = (source: string, file = 'mdx') => {
+    let existing = compiled.get(source)
     if (!existing) {
       existing = load(source, file)
-      compiled.set(key, existing)
+      compiled.set(source, existing)
     }
     return existing
   }
 
   return {
     async render(source, components, file) {
-      const Content = await componentFor(source, file)
-      return createElement(Content, { components })
+      return createElement(await componentFor(source, file), { components })
     },
-    async renderHtml(source, components, file) {
-      const Content = await componentFor(source, file)
-      return renderToStaticMarkup(createElement(Content, { components }))
+    async renderFeed(source, siteUrl) {
+      const components = feedComponents(siteUrl)
+      return plainCode(
+        renderToStaticMarkup(
+          createElement(await componentFor(source), { components }),
+        ),
+      )
     },
-    stats: () => ({ hits, misses }),
   }
-}
-
-/**
- * Feed-shaped rendering: the same MDX pipeline, but with a component map that
- * imports no CSS modules, so it runs in plain Node outside the server bundle.
- * `framework/platform/feeds.ts` uses this instead of `marked`, which is what makes JSX
- * components render rather than leaking into the feed as raw text.
- */
-const feedCompilers = new Map<string, Promise<MdxCompiler>>()
-
-export function renderPostHtml(
-  source: string,
-  options: { cacheDir: string; highlighter: Highlighter; siteUrl: string },
-): Promise<string> {
-  // One compiler for the whole feed, so 32 items share the in-process compile
-  // map rather than re-running `run()` per call.
-  let compiler = feedCompilers.get(options.cacheDir)
-  if (!compiler) {
-    compiler = createMdxCompiler(options.cacheDir, options.highlighter)
-    feedCompilers.set(options.cacheDir, compiler)
-  }
-  return compiler.then((c) =>
-    c.renderHtml(source, feedComponents(options.siteUrl)),
-  )
 }
 
 /**
@@ -308,6 +287,8 @@ const feedComponents = (siteUrl: string): MdxComponents => ({
         'View this post on X',
       ),
     ),
+  Frame: 'iframe',
+  Video: 'video',
   MinecraftInventory: () => null,
   // A live demo is nothing without its script; say where it runs instead.
   EmojiSearch: () =>

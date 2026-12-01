@@ -7,7 +7,7 @@ export function AboutContent() {
         ABOUT.md
       </h1>
 
-      <div className="space-y-6 text-[var(--gray)] leading-relaxed">
+      <div className="space-y-6 text-[var(--gray)] [line-height:1.625]">
         <section>
           <h2 className="text-xl font-mono font-bold mb-3 text-[var(--fg)]">
             Max Leiter

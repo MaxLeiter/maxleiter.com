@@ -15,27 +15,25 @@ import type { ImgHTMLAttributes, ReactElement } from 'react'
  * so there is one declaration; keep it short, because each distinct
  * (url, w, q, format) tuple is a separate billable transformation.
  *
- * Retargeted to the ladder `sizes` below can actually select. The article
- * column is 768px, so above the breakpoint a DPR-1 screen wants 768 and a
- * DPR-2 screen wants 1536 -- which used to round up to the 1920 candidate,
- * 1.56x the pixels required. 1200 was unreachable above the breakpoint and
- * 640 unreachable below it at any DPR above 1.
+ * The article column is 768px, which a DPR-1 screen fills from 828 and a DPR-2
+ * screen from 1536. 1080 is the phone rung: a 390px screen at DPR 3 wants
+ * 1026, and without it took 1536, twice the pixels. 384 is for images an
+ * author sized down. 1920 is the lightbox's, and in no `srcset`.
  */
-export const IMAGE_WIDTHS = [640, 828, 1536, 1920] as const
+export const IMAGE_WIDTHS = [384, 640, 828, 1080, 1536, 1920] as const
 
 /** The only quality in `images.qualities`. */
 export const IMAGE_QUALITY = 75
 
-/** The `src` fallback for a browser ignoring `srcset`. Must be in IMAGE_WIDTHS. */
-const DEFAULT_WIDTH = 1536
-
 /**
- * The real column width. `max-w-3xl` is 48rem = 768px (article-pages.tsx)
- * inside `p-6`, so the breakpoint is 768 + 48 and the wide case is 768px flat.
- * The old `700px` understated the desktop column by 68px, which is how a page
- * ends up upscaling an image it had a bigger candidate for.
+ * The article column: `max-w-3xl` is 48rem = 768px (article-pages.tsx), inside
+ * `p-6`, which takes 48px off the viewport.
  */
-const DEFAULT_SIZES = '(max-width: 816px) calc(100vw - 48px), 768px'
+const COLUMN = 768
+const GUTTERS = 48
+
+/** The widest phone column, below which a screen may be DPR 3 rather than 2. */
+const PHONE_COLUMN = 400
 
 /** Formats /_vercel/image cannot optimize, or would reject outright. */
 const PASS_THROUGH = /\.(webm|mp4|m4v|mov|ogv|svg)(\?|$)/i
@@ -87,7 +85,7 @@ export function optimizedUrl(
 
 export interface ImgProps extends Omit<
   ImgHTMLAttributes<HTMLImageElement>,
-  'src' | 'width' | 'height' | 'srcSet' | 'loading' | 'decoding'
+  'src' | 'width' | 'height' | 'srcSet' | 'sizes' | 'loading' | 'decoding'
 > {
   src: string
   alt: string
@@ -99,8 +97,13 @@ export interface ImgProps extends Omit<
    */
   width?: number
   height?: number
-  /** The `sizes` attribute. Defaults to the article column. */
-  sizes?: string
+  /** The file's real pixel width, when it has been measured. */
+  intrinsicWidth?: number
+  /**
+   * The `sizes` attribute and the widest it resolves to. Defaults to `width`,
+   * capped by the article column, which is how `markdown.css` lays it out.
+   */
+  layout?: { sizes: string; max: number }
   /** Skip the optimizer entirely. */
   unoptimized?: boolean
   /** Above-the-fold images should be eager and high priority. */
@@ -108,15 +111,17 @@ export interface ImgProps extends Omit<
 }
 
 /**
- * An optimized `<img>` with a four-candidate srcset. Videos, SVGs and
- * `unoptimized` sources pass straight through.
+ * An optimized `<img>` whose srcset stops at the first candidate that covers
+ * the slot, or the file. Videos, SVGs and `unoptimized` sources pass straight
+ * through.
  */
 export function Img({
   src,
   alt,
   width,
   height,
-  sizes = DEFAULT_SIZES,
+  intrinsicWidth = Infinity,
+  layout,
   unoptimized = false,
   priority = false,
   ...rest
@@ -162,15 +167,36 @@ export function Img({
     )
   }
 
-  const srcSet = IMAGE_WIDTHS.map(
-    (width_) => `${optimizedUrl(src, width_)} ${width_}w`,
-  ).join(', ')
+  const max = layout?.max ?? Math.min(w, COLUMN)
+  const sizes =
+    layout?.sizes ??
+    `(max-width:${max + GUTTERS}px) calc(100vw - ${GUTTERS}px),${max}px`
+
+  // The optimizer never upscales, so a candidate wider than the file is the
+  // file again, and has to say so or the browser misjudges its density.
+  const enough = Math.min(
+    intrinsicWidth,
+    Math.max(max * 2, Math.min(max, PHONE_COLUMN) * 3),
+  )
+  const last = IMAGE_WIDTHS.findIndex((each) => each >= enough)
+  const widths = IMAGE_WIDTHS.slice(0, last + 1)
+  const candidates =
+    widths.length > 1
+      ? {
+          srcSet: widths
+            .map(
+              (each) =>
+                `${optimizedUrl(src, each)} ${Math.min(each, intrinsicWidth)}w`,
+            )
+            .join(','),
+          sizes,
+        }
+      : {}
 
   return (
     <img
-      src={optimizedUrl(src, DEFAULT_WIDTH)}
-      srcSet={srcSet}
-      sizes={sizes}
+      src={optimizedUrl(src, IMAGE_WIDTHS[last])}
+      {...candidates}
       alt={alt}
       width={w}
       height={h}

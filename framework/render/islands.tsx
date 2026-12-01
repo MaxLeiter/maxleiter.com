@@ -6,7 +6,8 @@ import type { ReactNode } from 'react'
  * `children` is the server-rendered version of the island, so the page works
  * with JavaScript disabled and the client hydrates over real markup instead of
  * replacing an empty div. The runtime reads `data-on` to decide when to load
- * `app/islands/<name>.tsx`.
+ * `app/islands/<name>.tsx`, and `data-src` for where from; the shell adds that
+ * one, because the bundles are built after the bodies that name them.
  */
 
 /**
@@ -28,10 +29,15 @@ export interface IslandProps {
    * path never mounts.
    */
   on?: IslandTrigger
+  /**
+   * With `on="load"`, a media query the island waits for. A `[data-wake]`
+   * control naming the island still mounts it while the query is false.
+   */
+  media?: string
   props?: unknown
   /** Renders the wrapper hidden; the runtime unhides it before mounting. */
   hidden?: boolean
-  children: ReactNode
+  children?: ReactNode
 }
 
 const used = new Set<string>()
@@ -47,12 +53,20 @@ export function takeIslandManifest(): string[] {
   return names
 }
 
-export function Island({ name, on, props, hidden, children }: IslandProps) {
+export function Island({
+  name,
+  on,
+  media,
+  props,
+  hidden,
+  children,
+}: IslandProps) {
   used.add(name)
   return (
     <div
       data-island={name}
       data-on={on}
+      data-media={media}
       data-props={props === undefined ? undefined : JSON.stringify(props)}
       hidden={hidden}
     >

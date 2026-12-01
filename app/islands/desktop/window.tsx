@@ -43,8 +43,6 @@ export interface WindowProps {
   onFocus?: () => void
   /** Emitted as `view-transition-name` on the window frame. */
   transitionName?: string
-  /** Which post the frame is showing. */
-  slug?: string
 }
 
 interface Size {
@@ -144,7 +142,6 @@ export function Window({
   zIndex = 50,
   onFocus,
   transitionName,
-  slug,
 }: WindowProps) {
   // Lazy initializers: both read layout, and both are seeds. Computing them in
   // the render body meant two viewport reads on every one of the ~60 renders a
@@ -332,7 +329,6 @@ export function Window({
       <div
         className="fixed border border-[var(--border-color)] rounded-lg flex flex-col font-mono text-sm"
         style={frameStyle}
-        data-slug={slug}
         onPointerDown={onFramePointerDown}
         onPointerMove={onFramePointerMove}
         onPointerUp={onFramePointerUp}

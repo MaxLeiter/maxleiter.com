@@ -1,6 +1,5 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
-import { marked } from 'marked'
 import RSS from 'rss'
 import { absoluteUrl, buildEntries, byDateDesc } from '../content'
 import { entryHref } from '../../app/lib/types'
@@ -32,35 +31,19 @@ export interface SearchIndexItem {
 /**
  * Renders one post or note body to HTML for the feed.
  *
- * The contract had this resolved by dynamically importing `renderPostHtml`
- * from framework/mdx.ts. That turned out to be unsafe: mdx.ts's export takes
- * `(source, { cacheDir, highlighter })` rather than a post, and the dynamic
- * import resolved under bun but not under node, so the two runtimes silently
- * produced different feed bodies. Injection is explicit, typed, and identical
- * everywhere. Core passes a bound renderer through `runPlatformSteps`; without
- * one the feed falls back to `marked`, exactly as scripts/rss.mts did.
+ * Injected rather than imported: the MDX pipeline lives in the server bundle,
+ * and `build.ts` passes a bound renderer through `runPlatformSteps`.
  */
 export type RenderPostHtml = (post: Post | Note) => string | Promise<string>
 
 export interface FeedsOptions {
-  renderPostHtml?: RenderPostHtml
+  renderPostHtml: RenderPostHtml
   /**
    * Every route the build emitted. The sitemap derives its top-level pages
    * from this rather than from a transcription of the page registry, which is
    * how the previous sitemap came to omit /blog, /notes, /labs and /talks.
    */
   routes: RouteInfo[]
-}
-
-/** The exact marked configuration scripts/rss.mts used. */
-function markedRenderer(): RenderPostHtml {
-  const renderer = new marked.Renderer()
-  renderer.link = ({ href, tokens }) => {
-    const text = tokens[0]?.raw || ''
-    return `<a href="${href}" target="_blank" rel="noopener noreferrer">${text}</a>`
-  }
-  marked.setOptions({ gfm: true, breaks: true, renderer })
-  return (post) => marked.parse(post.body, { async: false }) as string
 }
 
 async function writeFeed(
@@ -109,7 +92,7 @@ async function writeFeed(
   // item, which is what the element is supposed to mean anyway.
   const newest = combined[0] ? new Date(combined[0].date) : new Date(0)
   const xml = feed
-    .xml({ indent: true })
+    .xml()
     .replace(
       /<lastBuildDate>[^<]*<\/lastBuildDate>/,
       `<lastBuildDate>${newest.toUTCString()}</lastBuildDate>`,
@@ -236,13 +219,12 @@ export async function writeFeeds(
   ctx: BuildContext,
   options: FeedsOptions,
 ): Promise<FeedsResult> {
-  const render = options.renderPostHtml ?? markedRenderer()
   const started = performance.now()
   await fs.mkdir(ctx.staticDir, { recursive: true })
 
   const items = searchIndex(ctx)
   const [feedItems, sitemapUrls] = await Promise.all([
-    writeFeed(ctx, render),
+    writeFeed(ctx, options.renderPostHtml),
     writeSitemap(ctx, options.routes),
     writeRobots(ctx),
     fs.writeFile(

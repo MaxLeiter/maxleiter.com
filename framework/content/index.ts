@@ -295,7 +295,7 @@ const PROJECTS: Project[] = [
   {
     title: 'MSHW0184 driver for Linux kernel',
     description: 'I finally found an excuse to contribute to the Linux kernel',
-    href: 'blog/MSHW0184',
+    href: '/blog/MSHW0184',
     role: 'Creator',
     years: ['2021'],
     type: 'project',

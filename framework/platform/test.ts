@@ -7,10 +7,11 @@ import { fileURLToPath } from 'node:url'
 import zlib from 'node:zlib'
 import { createBuildContext } from '../content'
 import { buildClient } from '../assets/client'
-import { pruneCss, subtractCss, usedNames } from '../assets/css'
+import { foldTailwind, pruneCss, splitCss, usedNames } from '../assets/css'
 import { LAYOUT_FEATURES, prepareFonts } from '../assets/fonts'
+import { collectHighlightCss, compactCode } from '../render/highlight'
 import { formatPlatformResult, runPlatformSteps } from '.'
-import { writeFeeds } from './feeds'
+import { writeFeeds, type FeedsOptions } from './feeds'
 import type { RouteInfo } from '../shared/types'
 
 /**
@@ -195,6 +196,12 @@ const ROUTES: RouteInfo[] = [
   { path: '/about/embed', kind: 'embed', noindex: true, variantOf: '/about' },
 ]
 
+/** Bodies go in as source: rendering MDX needs the server bundle too. */
+const FEED_OPTIONS: FeedsOptions = {
+  routes: ROUTES,
+  renderPostHtml: (post) => post.body,
+}
+
 async function main(): Promise<void> {
   const runtime =
     typeof (globalThis as { Bun?: unknown }).Bun === 'undefined'
@@ -210,7 +217,7 @@ async function main(): Promise<void> {
 
   const started = performance.now()
   const fonts = await prepareFonts(ctx)
-  const result = await runPlatformSteps(ctx, { fonts, routes: ROUTES })
+  const result = await runPlatformSteps(ctx, { ...FEED_OPTIONS, fonts })
   console.log(formatPlatformResult(result))
   console.log(`  total   ${(performance.now() - started).toFixed(0)}ms\n`)
 
@@ -275,7 +282,7 @@ async function main(): Promise<void> {
   for (const file of ['feed.xml', 'sitemap.xml', 'search-index.json']) {
     before.set(file, await readText(file))
   }
-  await writeFeeds(ctx, { routes: ROUTES })
+  await writeFeeds(ctx, FEED_OPTIONS)
   for (const [file, first] of before) {
     // Awaited first, so this is `check` like everything else rather than a
     // hand-inlined copy of its counting and its output format.
@@ -360,14 +367,15 @@ async function main(): Promise<void> {
   })
 
   // 7. Fonts.
-  check('font subsets are registered and smaller than the originals', () => {
-    for (const font of result.fonts.sizes) {
-      assert.ok(font.after < font.before, `${font.name} did not shrink`)
-      assert.ok(ctx.assets[`${font.name}.woff2`], `${font.name} not in assets`)
-    }
-    assert.equal(result.fonts.preload.length, 2)
-    assert.match(result.fonts.css, /--font-geist-sans/)
-    assert.match(result.fonts.css, /--font-geist-mono/)
+  check('every page preloads two fonts, under 17KB together', () => {
+    const always = result.fonts.preload.filter((font) => !font.test)
+    assert.equal(always.length, 2)
+    const bytes = result.fonts.sizes
+      .filter((font) =>
+        always.some(({ href }) => href === ctx.assets[`${font.name}.woff2`]),
+      )
+      .reduce((sum, font) => sum + font.bytes, 0)
+    assert.ok(bytes > 0 && bytes < 17 * 1024, `${bytes} B`)
   })
 
   // 8. Source invariants the linter cannot express (oxlint has no
@@ -458,8 +466,7 @@ async function main(): Promise<void> {
   })
 
   // The runtime rides inlined in every document, which is why it has a size
-  // budget. 1135 B brotli when this was written; the headroom is for small
-  // fixes, and a static import of preact or the router blows straight past it.
+  // budget. A static import of preact or the router blows straight past it.
   const client = await buildClient({
     root,
     staticDir: ctx.staticDir,
@@ -507,19 +514,69 @@ async function main(): Promise<void> {
     assert.equal(pruned.sheets.page, '.d{box-shadow:var(--tw-a)}')
     assert.deepEqual(pruned.dropped, { base: ['--dead', '--tw-b', 'b', 'c'] })
   })
-  // What the desktop fragment is made of: a grouped selector that kept one
-  // member subtracts to exactly the other.
-  check('subtractCss leaves exactly what the part lacks, in order', () => {
+  check('foldTailwind resolves only what no two utilities share', () => {
+    const none = usedNames({ bodies: [], scripts: [] })
     assert.equal(
-      subtractCss(
-        '@layer u{.a,.b{color:red}.c{margin:0}}',
-        '@layer u{.a{color:red}}',
+      foldTailwind(
+        '@property --tw-a{syntax:"*";initial-value:solid}' +
+          // Never set: the initial value, or failing that the fallback.
+          '.a{border-style:var(--tw-a);line-height:var(--tw-b,calc(1/2))}' +
+          // Set and read by the same rule.
+          '.c{--tw-c:2px;width:var(--tw-c)}' +
+          // Set by one rule for another to read.
+          '.d{--tw-d:3}.e{line-height:var(--tw-d,1)}',
+        none,
       ),
-      '@layer u{.b{color:red;}.c{margin:0;}}',
+      '@property --tw-a{syntax:"*";initial-value:solid}' +
+        '.a{border-style:solid;line-height:calc(1/2)}' +
+        '.c{--tw-c:2px;width:2px}' +
+        '.d{--tw-d:3}.e{line-height:var(--tw-d,1)}',
     )
-    // A rule the part has once and the whole twice leaves one copy.
-    assert.equal(subtractCss('.a{x:1}.a{x:1}', '.a{x:1}'), '.a{x:1;}')
-    assert.equal(subtractCss('.a{x:1}.a{x:1}', ''), '.a{x:1;x:1;}')
+  })
+
+  // `.p` is the page's and `.pt` the base's. On one element `.pt` has to keep
+  // winning, so it is repeated; `.mt` writes another box and is not.
+  check('splitCss keeps the cascade order a page depended on', () => {
+    const split = splitCss(
+      '.p,.q{padding:1px}.pt{padding-top:2px}.mt{margin-top:3px}td{color:red}',
+      usedNames({ bodies: ['<a class="q pt mt">'], scripts: [] }),
+    )
+    const page = (body: string) => usedNames({ bodies: [body], scripts: [] })
+    assert.equal(
+      split.base,
+      '.q{padding:1px}.pt{padding-top:2px}.mt{margin-top:3px}',
+    )
+    assert.equal(
+      split.page(page('<td class="p pt mt">')),
+      '.p{padding:1px}.pt{padding-top:2px}td{color:red}',
+    )
+    assert.equal(
+      split.page(page('<a class="p"><b class="pt">')),
+      '.p{padding:1px}',
+    )
+    assert.equal(split.alone(page('<td>')), 'td{color:red}')
+    assert.ok(page('<table><tr>').tags.has('tbody'))
+  })
+
+  check('compactCode keeps the text and drops what paints nothing', () => {
+    collectHighlightCss(
+      '.__s-r{--s-light:#a;--s-dark:#b;--s-light-bg:#c;--s-dark-bg:#d}' +
+        '.__s-p{--s-light:#A;--s-dark:#b}.__s-k{--s-light:#e;--s-dark:#f}',
+    )
+    const line = (inner: string) => `<span class="line">${inner}</span>`
+    const token = (name: string, text: string) =>
+      `<span class="__s-${name}">${text}</span>`
+    const { html, css } = compactCode(
+      '<pre class="shiki x __s-r" tabindex="0"><code>' +
+        `${line(token('k', 'a') + token('p', ' ') + token('k', 'b'))}\n` +
+        `${line(token('p', 'c'))}</code></pre>`,
+    )
+    assert.equal(
+      html,
+      '<pre class="shiki" tabindex="0"><code>' +
+        '<span class="s0">a b\n</span>c</code></pre>',
+    )
+    assert.ok(css.endsWith('.s0{--d:#f;--l:#e}'), css)
   })
 
   await fs.rm(outDir, { recursive: true, force: true })

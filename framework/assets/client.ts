@@ -3,43 +3,38 @@ import path from 'node:path'
 import * as esbuild from 'esbuild'
 
 /**
- * Client bundles: the runtime, plus one module per island that a page actually
- * rendered.
+ * Client bundles: the runtime, the router, and one module per island that a
+ * page actually rendered.
  *
- * `react` and `react-dom` alias to `preact/compat`, which the spike measured at
- * 7,274 B brotli against React's 52,066 B for the same source. React stays the
- * build-time renderer, so authoring and types are unchanged.
+ * `react` and `react-dom` alias to `framework/client/react.ts`, preact core
+ * plus the few compat pieces the islands use. React stays the build-time
+ * renderer, so authoring and types are unchanged.
  *
- * `splitting: true` emits preact once as a shared chunk instead of duplicating
- * it per island.
+ * Three esbuild runs, because the three want different things. The islands
+ * share preact through `splitting`. The router is one file with no chunks: in
+ * the islands' build it shared a 200-byte chunk with the desktop, and every
+ * page paid a second round trip to discover it. The runtime is an IIFE,
+ * inlined as a classic script.
  */
 
 export interface ClientResult {
-  /** Logical name -> hashed public URL. Always carries `runtime.js`. */
-  assets: Record<string, string>
-  /** Island name -> hashed public URL, for the page's `__islands` JSON. */
-  islands: Record<string, string>
   /**
-   * Every output file: its size for the build report, the files it imports
-   * statically or lazily, and the entry it is (`runtime`, `island.<name>`),
-   * if any. The imports are what say which chunks only one island can load.
+   * Island name -> its entry URL, then every chunk the entry statically
+   * imports, so the runtime can request them all at once.
    */
-  outputs: { file: string; bytes: number; imports: string[]; entry?: string }[]
+  islands: Record<string, string[]>
   /**
-   * The runtime's source with chunk imports made absolute, for inlining into
-   * every page as a module. An external module script in `<head>` makes
-   * Chrome skip inbound cross-document view transitions; an inline one does
-   * not (see `ShellOptions.runtime`).
+   * Every file written: its source, the files it imports statically or
+   * lazily, and the entry it is (`router`, `island.<name>`), if any. The
+   * imports are what say which chunks only one island can load.
    */
+  outputs: { file: string; text: string; imports: string[]; entry?: string }[]
+  /** The runtime's source, for inlining into every page. */
   runtime: string
-  /**
-   * The chunk URLs the inlined runtime imports -- in practice the router.
-   * The shell emits these as `<link rel="modulepreload">` so the fetch
-   * starts at head parse instead of after the body-end module executes,
-   * which shrinks the window where a fast first click rides the `hold`
-   * fallback.
-   */
-  preloads: string[]
+  /** The same source built for `/embed` documents: islands only. */
+  embedRuntime: string
+  /** The router's URL, which the shell declares as a `modulepreload`. */
+  router: string
 }
 
 /**
@@ -49,13 +44,7 @@ export interface ClientResult {
  * The entry is virtual: esbuild resolves `island:<name>` into this namespace
  * and the source is built in memory, with `resolveDir` pointing at
  * `app/islands/` so the relative import of the component resolves the way it
- * would from a real file there. This used to write four ~437-byte `.tsx` files
- * into `.cache/islands/` on every build, behind a probe over eight candidate
- * paths per island of which six had never matched anything.
- *
- * `preact/compat/client` exports `createRoot` and `hydrateRoot`, not `hydrate`;
- * `hydrate` lives on `preact/compat`. Using `hydrateRoot` also keeps the entry
- * valid if the alias is ever pointed back at `react-dom/client`.
+ * would from a real file there.
  */
 const ISLAND_NAMESPACE = 'island-entry'
 
@@ -69,15 +58,17 @@ function islandEntryPlugin(islandsDir: string): esbuild.Plugin {
       }))
       build.onLoad({ filter: /.*/, namespace: ISLAND_NAMESPACE }, (args) => ({
         contents: [
-          "import { hydrateRoot } from 'preact/compat/client'",
+          "import { hydrate, render } from 'preact'",
+          // For the shim's prop translation, which is a side effect.
+          "import 'react'",
           `import Component from './${args.path}'`,
           '',
           '// Returns its own teardown: the router unmounts every island',
           '// before it replaces the body, so listeners an island registered',
           '// on window or document do not accumulate one set per navigation.',
           'export default function mount(el, props) {',
-          '  const root = hydrateRoot(el, <Component {...(props ?? {})} />)',
-          '  return () => root.unmount()',
+          '  hydrate(<Component {...props} />, el)',
+          '  return () => render(null, el)',
           '}',
         ].join('\n'),
         resolveDir: islandsDir,
@@ -101,81 +92,110 @@ export async function buildClient(options: {
   const outdir = path.join(staticDir, '_assets')
   await fs.mkdir(outdir, { recursive: true })
 
-  const entryPoints: Record<string, string> = {
-    runtime: path.join(root, 'framework', 'client', 'runtime.ts'),
-  }
-  for (const name of islands) {
-    entryPoints[`island.${name}`] = `island:${name}`
-  }
-
-  const result = await esbuild.build({
-    entryPoints,
+  const shim = path.join(root, 'framework', 'client', 'react.ts')
+  const shared = {
     bundle: true,
-    splitting: true,
     minify: true,
-    format: 'esm',
+    // Emoji and arrows as themselves rather than as `\\u` escapes.
+    charset: 'utf8',
+    legalComments: 'none',
     target: ['chrome111', 'edge111', 'firefox111', 'safari16.4'],
     outdir,
     entryNames: '[name].[hash]',
     chunkNames: 'chunk.[hash]',
     metafile: true,
-    write: true,
-    jsx: 'automatic',
-    jsxImportSource: 'preact',
-    loader: { '.js': 'jsx' },
-    alias: {
-      react: 'preact/compat',
-      'react-dom': 'preact/compat',
-      'react-dom/client': 'preact/compat/client',
-    },
-    define: { 'process.env.NODE_ENV': '"production"' },
-    plugins: [islandEntryPlugin(path.join(root, 'app', 'islands'))],
+    write: false,
     absWorkingDir: root,
     logLevel: 'silent',
-  })
+  } satisfies esbuild.BuildOptions
+  const client = (name: string) =>
+    path.join(root, 'framework', 'client', `${name}.ts`)
 
-  const assets: Record<string, string> = {}
-  const islandUrls: Record<string, string> = {}
+  const islandEntries = Object.fromEntries(
+    islands.map((name) => [`island.${name}`, `island:${name}`]),
+  )
+  const builds = await Promise.all([
+    esbuild.build({
+      ...shared,
+      entryPoints: { router: client('router') },
+      format: 'esm',
+    }),
+    esbuild.build({
+      ...shared,
+      entryPoints: islandEntries,
+      splitting: true,
+      format: 'esm',
+      jsx: 'automatic',
+      jsxImportSource: 'preact',
+      loader: { '.js': 'jsx' },
+      alias: { react: shim, 'react-dom': shim },
+      plugins: [islandEntryPlugin(path.join(root, 'app', 'islands'))],
+    }),
+  ])
+
   const outputs: ClientResult['outputs'] = []
+  const staticImports = new Map<string, string[]>()
+  for (const { metafile, outputFiles } of builds) {
+    const texts = new Map(
+      outputFiles.map((file) => [path.basename(file.path), file.text]),
+    )
+    for (const [file, meta] of Object.entries(metafile.outputs)) {
+      const base = path.basename(file)
+      // `island.palette.3F9A.js` -> `island.palette`. Only declared entries
+      // count: esbuild also marks every chunk a lazy import() targets as an
+      // entry point, and treating those as roots makes a chunk only the
+      // desktop loads look loadable by anything.
+      const logical = base.replace(/\.[A-Z0-9]+\.js$/i, '')
+      const declared =
+        logical === 'router' || Object.hasOwn(islandEntries, logical)
+      const internal = meta.imports.filter((item) => !item.external)
+      outputs.push({
+        file: base,
+        text: texts.get(base) as string,
+        imports: internal.map((item) => path.basename(item.path)),
+        entry: declared ? logical : undefined,
+      })
+      staticImports.set(
+        base,
+        internal
+          .filter((item) => item.kind === 'import-statement')
+          .map((item) => path.basename(item.path)),
+      )
+    }
+  }
+  await Promise.all(
+    outputs.map((output) =>
+      fs.writeFile(path.join(outdir, output.file), output.text),
+    ),
+  )
 
-  for (const [file, meta] of Object.entries(result.metafile.outputs)) {
-    const base = path.basename(file)
-    // `island.palette.3f9a.js` -> `island.palette`. Only the entries declared
-    // above count: esbuild also marks every chunk a lazy import() targets as
-    // an entry point, and treating those as roots makes a chunk only the
-    // desktop loads look loadable by anything.
-    const logical = base.replace(/\.[A-Z0-9]+\.js$/i, '')
-    const entry = Object.hasOwn(entryPoints, logical) ? logical : undefined
-    outputs.push({
-      file: base,
-      bytes: meta.bytes,
-      imports: meta.imports
-        .filter((item) => !item.external)
-        .map((item) => path.basename(item.path)),
-      entry,
-    })
-    if (!entry) continue
-    const url = `/_assets/${base}`
-    if (entry === 'runtime') {
-      assets['runtime.js'] = url
-    } else {
-      islandUrls[entry.slice('island.'.length)] = url
+  const url = (file: string) => `/_assets/${file}`
+  const islandUrls: ClientResult['islands'] = {}
+  let router = ''
+  for (const { file, entry } of outputs) {
+    if (entry === 'router') router = url(file)
+    else if (entry) {
+      // A Set visits what is added to it mid-iteration: the static closure.
+      const files = new Set([file])
+      for (const each of files) {
+        for (const next of staticImports.get(each) ?? []) files.add(next)
+      }
+      islandUrls[entry.slice('island.'.length)] = [...files].map(url)
     }
   }
 
-  // Inline modules resolve relative specifiers against the page URL, so the
-  // shared-chunk imports esbuild wrote as `./chunk.X.js` become absolute.
-  const runtimeFile = assets['runtime.js']
-  const preloads: string[] = []
-  const runtime = runtimeFile
-    ? (
-        await fs.readFile(path.join(outdir, path.basename(runtimeFile)), 'utf8')
-      ).replace(/(["'])\.\/(chunk\.[A-Z0-9]+\.js)\1/g, (_, quote, chunk) => {
-        const url = `/_assets/${chunk}`
-        if (!preloads.includes(url)) preloads.push(url)
-        return `${quote}${url}${quote}`
+  const [runtime, embedRuntime] = await Promise.all(
+    [false, true].map(async (embed) => {
+      const { outputFiles } = await esbuild.build({
+        ...shared,
+        entryPoints: [client('runtime')],
+        format: 'iife',
+        define: { ROUTER_URL: JSON.stringify(router), EMBED: String(embed) },
+        external: ['/_assets/*'],
       })
-    : ''
+      return outputFiles[0].text.trim()
+    }),
+  )
 
-  return { assets, islands: islandUrls, outputs, runtime, preloads }
+  return { islands: islandUrls, outputs, runtime, embedRuntime, router }
 }

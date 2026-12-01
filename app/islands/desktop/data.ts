@@ -1,14 +1,7 @@
 /**
- * The shapes the desktop island receives through `data-props`, and the URL
- * helpers both the static page and the island use.
- *
- * These are deliberately narrower than `BlogPost`/`Project`: `excerpt` and
- * `content` are never read on the homepage, and every byte here is serialized
- * into the HTML twice over (once as markup, once as the island's props JSON).
+ * What the static desktop and the island both need to agree on. A leaf module:
+ * the island ships it.
  */
-
-import { entryHref } from '@lib/types'
-import { transitionName } from '@framework/shared/transitions'
 
 export type WindowId =
   | 'calculator'
@@ -19,49 +12,12 @@ export type WindowId =
   | 'talks'
   | 'notes'
 
-export interface DesktopPost {
-  slug: string
-  title: string
-  date: string
-  href?: string
-  isThirdParty?: boolean
-  type: 'post' | 'note'
-}
-
-export interface DesktopProject {
-  id: string
-  name: string
-  description: string
-  link: string
-  tech: string[]
-}
-
-export interface DesktopProps {
-  posts: DesktopPost[]
-  projects: DesktopProject[]
-}
-
 /**
  * Below this width the desktop is not a desktop: folder icons and post cards
- * are plain navigations, no window ever opens, and the embed prefetch in
- * app/pages/home.tsx is gated on the same number through a `media` query.
+ * are plain navigations, and only the calculator opens a window. The router
+ * restates the number, to skip prefetching links that open windows above it.
  */
 export const DESKTOP_MIN_WIDTH = 768
-
-/**
- * The chrome-free variant a window iframes. The `?embed=true` handshake it
- * replaces removed `#blog-toolbar` from the DOM with a blocking inline script
- * so a `useState` initializer would not trip hydration; two HTML files need
- * neither.
- */
-export function embedHref(post: DesktopPost): string {
-  return `${entryHref(post)}/embed`
-}
-
-/** Pairs with the `view-transition-name` the article pages put on `<article>`. */
-export function postTransitionName(post: DesktopPost): string {
-  return transitionName(post.type === 'note' ? 'note' : 'blog', post.slug)
-}
 
 export interface FolderConfig {
   /** The desktop icon's label and its analytics `section`. */

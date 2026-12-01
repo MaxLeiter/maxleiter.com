@@ -47,6 +47,13 @@ const REMOTE_PATTERNS = [
     port: '',
     pathname: '^/(profile_images|media)/.*$',
   },
+  // YouTube thumbnails: see `Frame` in app/mdx/static-components.
+  {
+    protocol: 'https' as const,
+    hostname: '^i\\.ytimg\\.com$',
+    port: '',
+    pathname: '^/vi/.*$',
+  },
 ]
 
 /**
@@ -55,6 +62,16 @@ const REMOTE_PATTERNS = [
  * intrinsic dimensions as `?w=`/`?h=` on the source URL.
  */
 const PAGE_CACHE_CONTROL = 'public, max-age=60, stale-while-revalidate=86400'
+
+/**
+ * Unhashed files that have not changed in years. Not `immutable`, since a name
+ * can still be reused, and not `/emoji-search/`, whose index and vectors have
+ * to come from the same export.
+ */
+const STABLE_DIRS = 'knightos|mc|fonts|favicons'
+const STABLE_PATHS = `/((?:${STABLE_DIRS})/.*|favicon\\.ico)`
+const STABLE_CACHE_CONTROL =
+  'public, max-age=604800, stale-while-revalidate=2592000'
 
 const LOCAL_PATTERNS = [{ pathname: '^/(mc|_assets|favicons)/.*$' }]
 
@@ -76,6 +93,11 @@ function baseRoutes(): Route[] {
       {
         source: `/((?!${ASSET_PREFIX.slice(1)}).*)`,
         headers: [{ key: 'cache-control', value: PAGE_CACHE_CONTROL }],
+      },
+      // After the rule above, which it overrides.
+      {
+        source: STABLE_PATHS,
+        headers: [{ key: 'cache-control', value: STABLE_CACHE_CONTROL }],
       },
     ],
   })
@@ -99,10 +121,10 @@ function buildRoutes(): Route[] {
     })),
     // getTransformedRoutes only emits this marker when `rewrites` is passed.
     { handle: 'filesystem' },
-    // A missing hashed asset must not inherit the immutable header above, or
-    // a bad deploy poisons every CDN edge for a year.
+    // A missing asset must not inherit a long-lived header above, or a bad
+    // deploy poisons every CDN edge for a year.
     {
-      src: `^${ASSET_PREFIX}.+`,
+      src: `^(?:${ASSET_PREFIX}|/(?:${STABLE_DIRS})/).+`,
       status: 404,
       headers: { 'cache-control': 'no-store' },
       continue: false,

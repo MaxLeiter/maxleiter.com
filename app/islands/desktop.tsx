@@ -1,210 +1,157 @@
-import type { Dispatch, MouseEvent } from 'react'
-import {
-  lazy,
-  Suspense,
-  useEffect,
-  useReducer,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from 'react'
+import type { ComponentType, Dispatch } from 'react'
+import { useEffect, useLayoutEffect, useReducer, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { entryHref } from '@lib/types'
-import { DesktopChrome, type ChromeHandlers } from './desktop/chrome'
+import { transitionNameForUrl } from '@framework/shared/transitions'
 import { Window } from './desktop/window'
-import {
-  CONTENT_WINDOWS,
-  DESKTOP_MIN_WIDTH,
-  embedHref,
-  postTransitionName,
-  type DesktopPost,
-  type DesktopProps,
-  type WindowId,
-} from './desktop/data'
+import { CONTENT_WINDOWS, DESKTOP_MIN_WIDTH } from './desktop/data'
 
 /**
- * The desktop window manager, hydrated over the markup `app/pages/home.tsx`
- * already rendered.
+ * The desktop window manager: the windows, and nothing behind them.
  *
- * Nothing here depends on a router. Maximize was always a navigation rather
- * than a resize, so it is `location.assign`; the same-document window
- * open/close animation calls `document.startViewTransition` directly, and the
- * cross-document half of it is the platform's, driven by matching
- * `view-transition-name` values.
- *
- * Two effects, both named and both genuinely external: a `keydown` listener on
- * `window` and the `?openPost` deep link. Everything else that used to be an
- * effect here -- the clock interval, the viewport breakpoint, a `pageswap`
- * handoff and the hover-preload unmount cleanup -- is now either a subscription
- * the renderer drives (`useSyncExternalStore`), a plain event handler, or gone.
+ * The menubar, icons and widgets are static markup this island never renders
+ * (`app/components/desktop/chrome.tsx`). It listens for clicks on them instead,
+ * and reads what a window needs -- where it points, what it is called -- off
+ * the link that was clicked, which is why it takes no props.
  */
-
-const Calculator = lazy(() => import('./desktop/calculator'))
 
 /* --------------------------------------------------------------- state -- */
 
-/** The window id a post opens under, whatever kind of post it is. */
-const postWindowId = (slug: string) => `blog-post-${slug}`
+interface Post {
+  /** `/blog/<slug>` or `/notes/<slug>`. */
+  href: string
+  title: string
+}
+
+/** There is one post window; opening another post replaces what it shows. */
+const POST = 'post'
+const CALCULATOR = 'calculator'
 
 interface WindowState {
   /**
-   * Open windows, bottom to top.
-   *
-   * Membership is "open", position is stacking order, and the last element is
-   * the focused window. That is one field doing the job `openWindows: Set`,
-   * `zIndexes: Record` and an ever-growing `nextZIndex` counter used to share,
-   * and it makes every action either "move to end" or "remove". With at most
-   * seven ids the array beats cloning a Set on each open and close, too.
+   * Open windows, bottom to top. Membership is "open", position is stacking
+   * order, and the last element is the focused window, so every action is
+   * either "move to end" or "remove".
    */
   stack: string[]
-  blogPostSlug: string | null
+  post: Post | null
 }
 
 type WindowAction =
-  | { type: 'OPEN_WINDOW'; id: WindowId }
-  | { type: 'CLOSE_WINDOW'; id: WindowId }
-  | { type: 'OPEN_BLOG_POST'; slug: string }
-  | { type: 'CLOSE_BLOG_POST' }
-  | { type: 'FOCUS'; id: string }
+  | { type: 'RAISE'; id: string }
+  | { type: 'CLOSE'; id: string }
+  | { type: 'OPEN_POST'; post: Post }
+  | { type: 'TITLE_POST'; title: string }
   | { type: 'CLOSE_FOCUSED' }
 
-const INITIAL_STATE: WindowState = { stack: [], blogPostSlug: null }
-
-const raise = (stack: string[], id: string): string[] => [
-  ...stack.filter((open) => open !== id),
-  id,
-]
+const INITIAL_STATE: WindowState = { stack: [], post: null }
 
 const drop = (stack: string[], id: string): string[] =>
   stack.filter((open) => open !== id)
 
 function reducer(state: WindowState, action: WindowAction): WindowState {
   switch (action.type) {
-    case 'OPEN_WINDOW':
-    case 'FOCUS':
-      return { ...state, stack: raise(state.stack, action.id) }
-    case 'CLOSE_WINDOW':
+    case 'RAISE':
+      return { ...state, stack: [...drop(state.stack, action.id), action.id] }
+    case 'CLOSE':
       return { ...state, stack: drop(state.stack, action.id) }
-    case 'OPEN_BLOG_POST':
+    case 'OPEN_POST':
+      return { post: action.post, stack: [...drop(state.stack, POST), POST] }
+    case 'TITLE_POST':
       return {
-        blogPostSlug: action.slug,
-        stack: raise(state.stack, postWindowId(action.slug)),
+        ...state,
+        post: state.post && { ...state.post, title: action.title },
       }
-    case 'CLOSE_BLOG_POST':
-      return {
-        blogPostSlug: null,
-        stack: state.blogPostSlug
-          ? drop(state.stack, postWindowId(state.blogPostSlug))
-          : state.stack,
-      }
-    case 'CLOSE_FOCUSED': {
+    case 'CLOSE_FOCUSED':
       // The reducer reads the focused window itself, which is what lets the
-      // Ctrl+W listener register once instead of re-registering on every open,
-      // close and focus in order to see a fresh `focusedWindow`.
-      const focused = state.stack[state.stack.length - 1]
-      if (!focused) return state
-      if (state.blogPostSlug && focused === postWindowId(state.blogPostSlug)) {
-        return reducer(state, { type: 'CLOSE_BLOG_POST' })
-      }
-      return { ...state, stack: drop(state.stack, focused) }
-    }
+      // Ctrl+W listener register once instead of on every open and focus.
+      return { ...state, stack: state.stack.slice(0, -1) }
   }
 }
 
 /* -------------------------------------------------------------- hooks -- */
 
-/**
- * `matchMedia` rather than a `resize` listener: it fires when the breakpoint is
- * actually crossed, not on every pixel of a window drag.
- */
-const mobileQuery =
-  typeof matchMedia === 'function'
-    ? matchMedia(`(max-width: ${DESKTOP_MIN_WIDTH - 1}px)`)
+const isWide = () => innerWidth >= DESKTOP_MIN_WIDTH
+
+/** The folder or post card under `target`, if it opens a window right now. */
+function windowLink(target: EventTarget | null): HTMLAnchorElement | null {
+  return isWide() && target instanceof Element
+    ? target.closest('[data-windows] a[data-track]')
     : null
-
-const subscribeToBreakpoint = (callback: () => void) => {
-  mobileQuery?.addEventListener('change', callback)
-  return () => mobileQuery?.removeEventListener('change', callback)
-}
-
-const getIsMobile = () => mobileQuery?.matches ?? false
-const getIsMobileOnServer = () => false
-
-function useIsMobile(): boolean {
-  return useSyncExternalStore(
-    subscribeToBreakpoint,
-    getIsMobile,
-    getIsMobileOnServer,
-  )
 }
 
 /**
- * The clock the inline script in `app/pages/home.tsx` already wrote, kept
- * ticking.
+ * Clicks and hovers on the static desktop, the calculator's `wake`, and the
+ * `?openPost` deep link. Returns the page worth warming: hovering a link loads
+ * its embed in a hidden iframe, so the window opens onto content. It has to be
+ * an iframe -- Chrome caches subframe documents under their own key, so a
+ * `fetch()` of the same URL warms nothing.
  *
- * Seeding from the DOM rather than a `window.__INITIAL_TIME__` global is the
- * whole replacement for that handshake: the value is already in the markup, so
- * the first render matches it by construction. An interval is a subscription,
- * so it belongs in `useSyncExternalStore` rather than in an effect that also
- * had to re-`tick()` on mount to make up for seeding state it had already
- * seeded correctly.
- *
- * This island is the only writer. `framework/client/runtime.ts` used to run a
- * second interval against the same element, on the one page where preact owns
- * it.
+ * A layout effect, so the listeners exist by the time the runtime's `mount`
+ * resolves and it dispatches `wake`. Capture phase, so a click is claimed
+ * before the runtime's document listener would route it, and because `wake`
+ * does not bubble.
  */
-let clockText =
-  typeof document === 'undefined'
-    ? ''
-    : (document.getElementById('menubar-clock')?.textContent ?? '')
+function useStaticDesktop(dispatch: Dispatch<WindowAction>): string | null {
+  const [warming, setWarming] = useState<string | null>(null)
 
-const clockListeners = new Set<() => void>()
+  useLayoutEffect(() => {
+    const listeners = new AbortController()
+    const on = <K extends keyof DocumentEventMap>(
+      type: K | 'wake',
+      listener: (event: DocumentEventMap[K]) => void,
+    ) =>
+      document.addEventListener(type as K, listener, {
+        capture: true,
+        signal: listeners.signal,
+      })
 
-const subscribeToClock = (callback: () => void) => {
-  clockListeners.add(callback)
-  const timer = setInterval(() => {
-    clockText = new Date().toLocaleTimeString([], {
-      hour: '2-digit',
-      minute: '2-digit',
+    on('click', (event) => {
+      const link = windowLink(event.target)
+      if (!link || event.metaKey || event.ctrlKey || event.shiftKey) return
+      event.preventDefault()
+      setWarming(null)
+      if (link.dataset.section) {
+        dispatch({ type: 'RAISE', id: link.dataset.section })
+        return
+      }
+      const title = link.querySelector('h3')?.textContent ?? ''
+      withTransition(() =>
+        dispatch({ type: 'OPEN_POST', post: { href: link.pathname, title } }),
+      )
     })
-    for (const listener of clockListeners) listener()
-  }, 60_000)
-  return () => {
-    clearInterval(timer)
-    clockListeners.delete(callback)
-  }
-}
 
-const getClock = () => clockText
+    on('wake', () => dispatch({ type: 'RAISE', id: CALCULATOR }))
 
-function useClock(): string {
-  return useSyncExternalStore(subscribeToClock, getClock, getClock)
-}
+    let cooling: ReturnType<typeof setTimeout>
+    on('mouseover', (event) => {
+      const link = windowLink(event.target)
+      clearTimeout(cooling)
+      if (link) setWarming(link.pathname)
+      else cooling = setTimeout(setWarming, 1000, null)
+    })
 
-/**
- * `/?openPost=<slug>` is how a post page's minimize button round-trips.
- *
- * An effect is required. It deliberately runs after the first render rather
- * than out of a lazy `useReducer` initializer: the island hydrates over server
- * markup that contains no window, so opening one during the first render would
- * mean the tree preact is hydrating and the tree it is handed no longer agree.
- * `history.replaceState` is an external side effect regardless.
- */
-function useOpenPostDeepLink(
-  posts: DesktopPost[],
-  dispatch: Dispatch<WindowAction>,
-): void {
-  useEffect(() => {
-    const slug = new URLSearchParams(location.search).get('openPost')
-    if (!slug) return
-    history.replaceState({}, '', '/')
-    // On a phone there are no windows to minimize into: cards navigate to the
-    // real page, so "minimize" just means "back to the homepage".
-    if (getIsMobile()) return
-    if (posts.some((post) => post.slug === slug)) {
-      dispatch({ type: 'OPEN_BLOG_POST', slug })
+    // `/?openPost=blog/<slug>` is how a post's minimize button round-trips.
+    // On a phone there are no windows to minimize into, so it just means "back
+    // to the homepage". The title arrives with the iframe.
+    const open = new URLSearchParams(location.search).get('openPost')
+    if (open) {
+      history.replaceState(null, '', '/')
+      // A bare slug is a link from before the section was part of it.
+      const [, section = 'blog', slug] =
+        /^(?:(blog|notes)\/)?([\w-]+)$/.exec(open) ?? []
+      if (slug && isWide()) {
+        const href = `/${section}/${slug}`
+        dispatch({ type: 'OPEN_POST', post: { href, title: slug } })
+      }
     }
-  }, [posts, dispatch])
+
+    return () => {
+      listeners.abort()
+      clearTimeout(cooling)
+    }
+  }, [dispatch])
+
+  return warming
 }
 
 /**
@@ -244,7 +191,7 @@ function withTransition(update: () => void): void {
   // snapshot and a 180ms cross-fade on every open and close, which is wasted
   // work for a change confined to one window and flickered visibly in Firefox
   // (the whole page, backdrop blur included, is rasterised and swapped back).
-  // `.vt-local` sets `view-transition-name: none` on the root; see render.tsx.
+  // `.vt-local` sets `view-transition-name: none` on the root; see global.css.
   const root = document.documentElement
   root.classList.add('vt-local')
   const transition = document.startViewTransition(() => flushSync(update))
@@ -258,142 +205,116 @@ function withTransition(update: () => void): void {
   transition.updateCallbackDone.catch(ignore)
 }
 
+/**
+ * The emulator's chunk, fetched when its window first opens. An effect because
+ * a dynamic import is an external resource, and the client has no `lazy`.
+ */
+function LazyCalculator() {
+  const [loaded, setLoaded] = useState<{ default: ComponentType }>()
+  useEffect(() => void import('./desktop/calculator').then(setLoaded), [])
+  return loaded ? <loaded.default /> : null
+}
+
 /* -------------------------------------------------------------- island -- */
 
-export default function Desktop({ posts, projects }: DesktopProps) {
-  const [state, dispatch] = useReducer(reducer, INITIAL_STATE)
-  const isMobile = useIsMobile()
-  const clock = useClock()
-
-  /**
-   * Hovering a post card warms its window's iframe, so opening the window
-   * shows the article rather than a blank frame.
-   *
-   * Not an effect: both edges are events. The unmount cleanup this used to
-   * carry was unreachable anyway -- the island is the root of the page and is
-   * never unmounted -- and a pending `setPreloadedPost` after unmount is a
-   * no-op in React 18 and later regardless.
-   */
-  const [preloadedPost, setPreloadedPost] = useState<DesktopPost | null>(null)
-  const hoverTimeout = useRef<ReturnType<typeof setTimeout> | null>(null)
-
-  useOpenPostDeepLink(posts, dispatch)
-  useCloseFocusedShortcut(dispatch, state.stack.length > 0)
+export default function Desktop() {
+  const [{ stack, post }, dispatch] = useReducer(reducer, INITIAL_STATE)
+  const warming = useStaticDesktop(dispatch)
+  useCloseFocusedShortcut(dispatch, stack.length > 0)
 
   /** Position in the stack is the stacking order; 50 clears the menubar. */
-  const zIndexOf = (id: string) => 50 + Math.max(0, state.stack.indexOf(id))
+  const frame = (id: string) => ({
+    zIndex: 50 + stack.indexOf(id),
+    onFocus: () => dispatch({ type: 'RAISE', id }),
+    onClose: () => dispatch({ type: 'CLOSE', id }),
+  })
 
-  const openPost = state.blogPostSlug
-    ? (posts.find((post) => post.slug === state.blogPostSlug) ?? null)
-    : null
-
-  const handlers: ChromeHandlers = {
-    clock,
-    onFolder: (id: WindowId, event: MouseEvent) => {
-      // Below the breakpoint the anchor is left alone and the browser navigates.
-      if (isMobile) return
-      event.preventDefault()
-      dispatch({ type: 'OPEN_WINDOW', id })
-    },
-    onCalculator: (event: MouseEvent) => {
-      event.preventDefault()
-      dispatch({ type: 'OPEN_WINDOW', id: 'calculator' })
-    },
-    onPost: (post: DesktopPost, event: MouseEvent) => {
-      if (isMobile) return
-      event.preventDefault()
-      withTransition(() =>
-        dispatch({ type: 'OPEN_BLOG_POST', slug: post.slug }),
-      )
-      setPreloadedPost(null)
-    },
-    onPostHover: (post: DesktopPost) => {
-      if (isMobile || state.blogPostSlug) return
-      if (hoverTimeout.current) clearTimeout(hoverTimeout.current)
-      setPreloadedPost(post)
-    },
-    onPostHoverEnd: () => {
-      if (hoverTimeout.current) clearTimeout(hoverTimeout.current)
-      hoverTimeout.current = setTimeout(() => setPreloadedPost(null), 1000)
-    },
-  }
+  const folders = CONTENT_WINDOWS.filter((config) => stack.includes(config.id))
+  const openPost = stack.includes(POST) ? post : null
+  const isOpen = (href: string) =>
+    href === openPost?.href || folders.some((config) => config.route === href)
 
   return (
-    <DesktopChrome posts={posts} projects={projects} handlers={handlers}>
-      {preloadedPost && (
-        <iframe
-          src={embedHref(preloadedPost)}
-          className="hidden"
-          aria-hidden="true"
-          title={`Preloading ${preloadedPost.title}`}
-        />
-      )}
+    <>
+      {warming &&
+        !isOpen(warming) && (
+          // `hidden` the attribute, not the class: an embed reads it to tell a
+          // hover from a view, and skips analytics for a hover. Keyed, here
+          // and below: a new `src` on a loaded iframe is a history entry.
+          <iframe
+            key={warming}
+            src={`${warming}/embed`}
+            hidden
+            title="Preloading"
+          />
+        )}
 
-      {state.stack.includes('calculator') && (
+      {stack.includes(CALCULATOR) && (
         <Window
+          {...frame(CALCULATOR)}
           title="calculator"
-          onClose={() => dispatch({ type: 'CLOSE_WINDOW', id: 'calculator' })}
           defaultWidth={500}
           defaultHeight={600}
           defaultX={200}
           defaultY={100}
-          zIndex={zIndexOf('calculator')}
-          onFocus={() => dispatch({ type: 'FOCUS', id: 'calculator' })}
         >
-          <Suspense fallback={null}>
-            <Calculator />
-          </Suspense>
+          <LazyCalculator />
         </Window>
       )}
 
       {openPost && (
         <Window
+          {...frame(POST)}
           title={openPost.title}
           onClose={() =>
-            withTransition(() => dispatch({ type: 'CLOSE_BLOG_POST' }))
+            withTransition(() => dispatch({ type: 'CLOSE', id: POST }))
           }
           defaultWidth={800}
           defaultHeight={600}
           defaultX={150}
           defaultY={80}
-          maximizeHref={entryHref(openPost)}
-          zIndex={zIndexOf(postWindowId(openPost.slug))}
-          onFocus={() =>
-            dispatch({ type: 'FOCUS', id: postWindowId(openPost.slug) })
-          }
-          transitionName={postTransitionName(openPost)}
-          slug={openPost.slug}
+          maximizeHref={openPost.href}
+          transitionName={transitionNameForUrl(openPost.href) ?? undefined}
         >
           <iframe
-            src={embedHref(openPost)}
+            key={openPost.href}
+            src={`${openPost.href}/embed`}
             className="w-full h-full border-0"
             title={openPost.title}
+            onLoad={(event) => {
+              // Unreadable is the browser's own error page; leave it showing.
+              const doc = event.currentTarget.contentDocument
+              if (!doc) return
+              const title = doc.querySelector('article h1')?.textContent
+              // No article: a deep link to a post that does not exist.
+              dispatch(
+                title
+                  ? { type: 'TITLE_POST', title }
+                  : { type: 'CLOSE', id: POST },
+              )
+            }}
           />
         </Window>
       )}
 
-      {CONTENT_WINDOWS.filter((config) => state.stack.includes(config.id)).map(
-        (config) => (
-          <Window
-            key={config.id}
+      {folders.map((config) => (
+        <Window
+          {...frame(config.id)}
+          key={config.id}
+          title={config.title}
+          defaultWidth={800}
+          defaultHeight={600}
+          defaultX={config.defaultX}
+          defaultY={config.defaultY}
+          maximizeHref={config.route}
+        >
+          <iframe
+            src={`${config.route}/embed`}
+            className="w-full h-full border-0"
             title={config.title}
-            onClose={() => dispatch({ type: 'CLOSE_WINDOW', id: config.id })}
-            defaultWidth={800}
-            defaultHeight={600}
-            defaultX={config.defaultX}
-            defaultY={config.defaultY}
-            maximizeHref={config.route}
-            zIndex={zIndexOf(config.id)}
-            onFocus={() => dispatch({ type: 'FOCUS', id: config.id })}
-          >
-            <iframe
-              src={`${config.route}/embed`}
-              className="w-full h-full border-0"
-              title={config.title}
-            />
-          </Window>
-        ),
-      )}
-    </DesktopChrome>
+          />
+        </Window>
+      ))}
+    </>
   )
 }
