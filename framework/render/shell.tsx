@@ -5,9 +5,9 @@ import type { PageHead } from '../shared/types'
 /**
  * The HTML shell. No metadata framework: a typed object and a function.
  *
- * Head tag order is grouped by purpose: document meta, then the title and
- * description, then robots, then canonical and feed links, then the Open Graph
- * and Twitter cards, then icons.
+ * `<head>` has two halves. What a page owns sits between `<title>` and the
+ * shell-id meta, is all a partial repeats, and is what the router swaps: it
+ * finds those tags by that position. Everything else is site-wide.
  *
  * The document is assembled as a string rather than one React tree so the body
  * markup lands directly inside `<body>` with no wrapper element.
@@ -30,27 +30,24 @@ const defaultOgImage = (siteUrl: string) => `${siteUrl}/opengraph-image.png`
  * theme toggle writes the same pair.
  */
 export const THEME_SCRIPT =
-  `try{var t=localStorage.theme||'system',d=document.documentElement,` +
-  `e=t=='system'?(matchMedia('(prefers-color-scheme: light)').matches?'light':'dark'):t;` +
-  `d.dataset.theme=e;d.style.colorScheme=e;` +
-  `var m=document.querySelector('meta[name=theme-color]');` +
-  `if(m)m.setAttribute('content',e=='light'?'#fff':'#000000')}catch(_){}`
+  `{let t;try{t=localStorage.theme}catch{}` +
+  `if(t=='light'||t!='dark'&&matchMedia('(prefers-color-scheme:light)').matches)` +
+  `document.documentElement.dataset.theme='light',` +
+  `document.querySelector('[name=theme-color]').content='#fff'}`
+
+const ANALYTICS = '<script defer src="/_vercel/insights/script.js"></script>'
 
 /**
- * Same-document view transitions: the router's page swap and the desktop's
- * window open/close. Reduced motion is honoured by the router, which skips
- * `startViewTransition` entirely rather than animating at zero duration.
+ * The desktop loads an embed in a `hidden` iframe when its link is hovered, to
+ * warm the cache. That is not a page view.
  */
-export const VIEW_TRANSITION_CSS = `
-::view-transition-old(root),::view-transition-new(root){animation-duration:180ms}
-html.vt-local{view-transition-name:none}
-`.trim()
+const EMBED_ANALYTICS = `<script>frameElement?.hidden||document.write('${ANALYTICS.replace('</', '<\\/')}')</script>`
 
 export interface Fonts {
-  /** `@font-face` blocks plus the `--font-geist-*` custom properties. */
+  /** The `@font-face` blocks every page carries. */
   css: string
-  /** Absolute paths of woff2 files to preload. */
-  preload: string[]
+  /** woff2 files to preload: always, or when the body matches `test`. */
+  preload: { href: string; test?: RegExp }[]
 }
 
 /**
@@ -83,23 +80,23 @@ export interface ShellOptions {
    */
   css: { base: string; page: string }
   fonts: Fonts
-  /** Island name -> hashed module URL, for the runtime's lazy import. */
-  islands: Record<string, string>
+  /** Island name -> the module URLs the runtime imports to mount it. */
+  islands: Record<string, string[]>
   /** `ctx.site.url`; the one place the shell learns the origin. */
   siteUrl: string
   /**
-   * The built runtime's source, inlined as a module so the first page needs no
-   * extra request before links become instant. About 1.1KB brotli, and that is
-   * the size budget: it rides in every document.
+   * The built runtime's source, inlined so the first page needs no extra
+   * request before links become instant. It rides in every document, which is
+   * why it has a size budget.
    */
   runtime: string
   /**
-   * Chunk URLs the inlined runtime imports (the router), emitted as
-   * `<link rel="modulepreload">` so the fetch starts at head parse rather
-   * than after the body-end module runs. Full documents only: a partial's
-   * destination page already has the router.
+   * The router's URL, emitted as `<link rel="modulepreload">` so the fetch
+   * starts at head parse rather than when the body-end runtime runs.
    */
-  runtimePreload?: string[]
+  router: string
+  /** The command palette's markup, which outlives a soft navigation. */
+  palette: string
   /**
    * The document is the `/embed` variant, loaded in a desktop window's iframe.
    * Every link in it must navigate the top page, not the frame: a post that
@@ -107,8 +104,8 @@ export interface ShellOptions {
    */
   embed?: boolean
   /**
-   * Hash of everything a partial does NOT carry: the runtime, the base sheet
-   * and the font CSS. The router compares the incoming document's value with
+   * Hash of everything a partial does NOT carry: the runtime, the base sheet,
+   * the font CSS and the palette. The router compares the incoming document's value with
    * the running page's and falls back to a hard navigation on a mismatch, so
    * a partial from a newer deploy is never swapped under an older shell.
    */
@@ -117,216 +114,140 @@ export interface ShellOptions {
 
 /**
  * What a soft-navigation document carries: no fonts, no base sheet, no runtime,
- * no analytics tag and no theme script, because the page being navigated from
- * already has all five.
+ * no palette, no analytics tag and no theme script, because the page being
+ * navigated from already has all of them.
  */
 export type PartialOptions = Pick<
   ShellOptions,
   'head' | 'body' | 'css' | 'islands' | 'siteUrl' | 'shellId'
 >
 
-function headTags(head: PageHead, siteUrl: string): ReactElement[] {
+/**
+ * The tags a page owns, closed by the shell-id.
+ *
+ * No `twitter:title`, `:description` or `:image`, which X reads from the
+ * `og:` tag of the same name when absent, and no robots tag on a page that
+ * wants the default.
+ */
+function pageHead(options: PartialOptions): string {
+  const { head, siteUrl } = options
   const title = head.title ? `${head.title} | ${DEFAULT_TITLE}` : DEFAULT_TITLE
-  // Empty means omit, not fall back. `posts/nintype.mdx` has a blank
-  // `description:` and Next drops all three tags rather than substituting the
-  // site default; the baseline records that.
-  const description = head.description
-  const defaultImage = defaultOgImage(siteUrl)
-  const ogImage = head.ogImage ?? defaultImage
-  const isDefaultImage = ogImage === defaultImage
-  const robots = head.noindex ? 'noindex, nofollow' : 'index, follow'
+  // Empty means omit, not fall back: `posts/nintype.mdx` has a blank
+  // `description:` and must not be given the site default.
+  const { description } = head
+  const og = (property: string, content: string | undefined) =>
+    content && <meta property={property} content={content} />
 
-  const tags: ReactElement[] = [
-    <meta charSet="utf-8" key="charset" />,
-    <meta
-      name="viewport"
-      content="width=device-width, initial-scale=1"
-      key="viewport"
-    />,
-    <meta name="theme-color" content="#000000" key="theme-color" />,
-    <title key="title">{title}</title>,
-    ...(description
-      ? [<meta name="description" content={description} key="description" />]
-      : []),
-    <meta name="robots" content={robots} key="robots" />,
-    <meta name="googlebot" content={robots} key="googlebot" />,
-    <link rel="canonical" href={head.canonical} key="canonical" />,
-    <link
-      rel="alternate"
-      type="application/rss+xml"
-      href={`${siteUrl}/feed.xml`}
-      key="rss"
-    />,
-    // The page's own title and canonical, not the site's. The Next site
-    // shipped the constant site name and origin here, so every shared link
-    // rendered as "Max Leiter"; the parity migration preserved that bug and
-    // this is the deliberate fix.
-    <meta property="og:title" content={title} key="og:title" />,
-    ...(description
-      ? [
-          <meta
-            property="og:description"
-            content={description}
-            key="og:description"
-          />,
-        ]
-      : []),
-    <meta property="og:url" content={head.canonical} key="og:url" />,
-    <meta property="og:site_name" content={SITE_NAME} key="og:site_name" />,
-    <meta property="og:locale" content="en_US" key="og:locale" />,
-    <meta property="og:image" content={ogImage} key="og:image" />,
-    <meta property="og:image:type" content="image/png" key="og:image:type" />,
-    <meta property="og:image:width" content="1200" key="og:image:width" />,
-    <meta property="og:image:height" content="630" key="og:image:height" />,
-  ]
-
-  if (isDefaultImage) {
-    tags.push(
-      <meta property="og:image:alt" content={OG_ALT} key="og:image:alt" />,
-    )
-  }
-
-  tags.push(
-    <meta
-      property="og:type"
-      content={head.ogType ?? 'website'}
-      key="og:type"
-    />,
-  )
-
-  if (head.publishedTime) {
-    tags.push(
-      <meta
-        property="article:published_time"
-        content={head.publishedTime}
-        key="published"
-      />,
-    )
-  }
-
-  tags.push(
-    <meta
-      name="twitter:card"
-      content="summary_large_image"
-      key="twitter:card"
-    />,
-    <meta name="twitter:creator" content="@maxleiter" key="twitter:creator" />,
-    <meta name="twitter:title" content={title} key="twitter:title" />,
-    ...(description
-      ? [
-          <meta
-            name="twitter:description"
-            content={description}
-            key="twitter:description"
-          />,
-        ]
-      : []),
-    <meta name="twitter:image" content={ogImage} key="twitter:image" />,
-  )
-
-  if (isDefaultImage) {
-    tags.push(
-      <meta
-        name="twitter:image:alt"
-        content={OG_ALT}
-        key="twitter:image:alt"
-      />,
-    )
-  }
-
-  tags.push(
-    <meta name="twitter:image:width" content="1200" key="twitter:image:w" />,
-    <meta name="twitter:image:height" content="630" key="twitter:image:h" />,
-    <link
-      rel="shortcut icon"
-      href={`${siteUrl}/favicons/favicon.ico`}
-      key="shortcut"
-    />,
-    <link
-      rel="icon"
-      href="/favicon.ico"
-      sizes="48x48"
-      type="image/x-icon"
-      key="icon"
-    />,
-  )
-
-  return tags
+  return [
+    renderToStaticMarkup(
+      <>
+        <title>{title}</title>
+        {description && <meta name="description" content={description} />}
+        {head.noindex && <meta name="robots" content="noindex, nofollow" />}
+        <link rel="canonical" href={head.canonical} />
+        {og('og:title', title)}
+        {og('og:description', description)}
+        {og('og:url', head.canonical)}
+        {og('og:image', head.ogImage ?? defaultOgImage(siteUrl))}
+        {/* Directly after og:image, which is what ties them to it. */}
+        {og('og:image:width', '1200')}
+        {og('og:image:height', '630')}
+        {og('og:image:alt', head.ogImage ? undefined : OG_ALT)}
+        {og('og:type', head.ogType ?? 'website')}
+        {og('article:published_time', head.publishedTime)}
+      </>,
+    ),
+    jsonLdScript(head),
+    `<meta name="shell-id" content="${options.shellId}">`,
+  ].join('')
 }
 
-function preloadTags(hrefs: string[]): ReactElement[] {
-  return hrefs.map((href) => (
-    <link
-      key={href}
-      rel="preload"
-      href={href}
-      as="font"
-      type="font/woff2"
-      crossOrigin=""
-    />
-  ))
-}
-
-function islandsScript(islands: Record<string, string>): string {
-  if (Object.keys(islands).length === 0) return ''
-  return `<script type="application/json" id="__islands">${JSON.stringify(
-    islands,
-  )}</script>`
+/**
+ * The last pass over a body: island URLs in, and React's defensive escaping
+ * out where HTML does not need it. An apostrophe is safe in a double-quoted
+ * attribute, and a quote or `>` is safe in text. React escapes both brackets
+ * inside attributes, so whatever sits between a `>` and a `<` is text.
+ */
+function finishBody({ body, islands }: PartialOptions): string {
+  return (
+    body
+      // Attributes first: unescaped, prose that quotes one would match too.
+      .replace(
+        / data-island="([\w-]+)"/g,
+        (marker, name: string) =>
+          `${marker} data-src="${islands[name].join(' ')}"`,
+      )
+      .replace(
+        / data-props="([^"]*)"/g,
+        (_, json: string) =>
+          ` data-props='${json.replaceAll('&#x27;', '&#39;').replaceAll('&quot;', '"')}'`,
+      )
+      .replaceAll('&#x27;', "'")
+      .replace(/>[^<]+/g, (text) =>
+        text.replaceAll('&quot;', '"').replaceAll('&gt;', '>'),
+      )
+  )
 }
 
 export function renderShell(options: ShellOptions): string {
-  const { head, body, css, fonts, islands, siteUrl } = options
+  const { css, fonts, siteUrl, embed } = options
 
-  const headHtml = [
-    renderToStaticMarkup(<>{headTags(head, siteUrl)}</>),
-    `<meta name="shell-id" content="${options.shellId}">`,
-    jsonLdScript(head),
-    options.embed ? '<base target="_top">' : '',
-    renderToStaticMarkup(<>{preloadTags(fonts.preload)}</>),
-    (options.runtimePreload ?? [])
-      .map((href) => `<link rel="modulepreload" href="${href}">`)
-      .join(''),
-    // Two tags, not one. The base sheet, the fonts and the view-transition
-    // rules are byte-identical on every page, so a same-document navigation
-    // leaves `#css-base` alone and swaps only `#css-page`.
-    `<style id="css-base">${fonts.css}\n${css.base}\n${VIEW_TRANSITION_CSS}</style>`,
+  const head = [
+    '<meta charset="utf-8">',
+    // First, so the requests leave before the rest of the head is parsed.
+    ...fonts.preload
+      .filter(({ test }) => test?.test(options.body) ?? true)
+      .map(
+        ({ href }) =>
+          `<link rel="preload" href="${href}" as="font" type="font/woff2" crossorigin>`,
+      ),
+    // An embed never routes.
+    embed ? '' : `<link rel="modulepreload" href="${options.router}">`,
+    '<meta name="viewport" content="width=device-width, initial-scale=1">',
+    '<meta name="theme-color" content="#000">',
+    pageHead(options),
+    `<meta property="og:site_name" content="${SITE_NAME}">`,
+    '<meta name="twitter:card" content="summary_large_image">',
+    '<meta name="twitter:creator" content="@maxleiter">',
+    `<link rel="alternate" type="application/rss+xml" href="${siteUrl}/feed.xml">`,
+    '<link rel="icon" href="/favicon.ico" sizes="48x48">',
+    embed ? '<base target="_top">' : '',
+    // Two tags, not one: `#css-base` is byte-identical on every page, so a
+    // same-document navigation leaves it alone and swaps only `#css-page`.
+    `<style id="css-base">${fonts.css}${css.base}</style>`,
     `<style id="css-page">${css.page}</style>`,
     `<script>${THEME_SCRIPT}</script>`,
   ].join('')
 
-  const scripts: string[] = [islandsScript(islands)]
-  const inlineRuntime = options.runtime.replace(/<\/script/gi, '<\\/script')
-  scripts.push(`<script type="module">${inlineRuntime}</script>`)
-  scripts.push('<script defer src="/_vercel/insights/script.js"></script>')
+  const body = finishBody({
+    ...options,
+    body: options.body + (embed ? '' : options.palette),
+  })
+  const runtime = options.runtime.replace(/<\/script/gi, '<\\/script')
 
-  return (
-    '<!doctype html>' +
-    '<html lang="en" data-theme="dark" style="color-scheme:dark">' +
-    `<head>${headHtml}</head>` +
-    `<body>${body}${scripts.join('')}</body>` +
-    '</html>'
-  )
+  return [
+    '<!doctype html><html lang="en" data-theme="dark">',
+    `<head>${head}</head><body>${body}`,
+    // With no island on it, an embed has nothing for a runtime to do.
+    embed && !body.includes(' data-on=') ? '' : `<script>${runtime}</script>`,
+    embed ? EMBED_ANALYTICS : ANALYTICS,
+    '</body></html>',
+  ].join('')
 }
 
 /**
- * The same page with everything a soft navigation already has removed: no
- * fonts, no base sheet, no runtime, no analytics tag, no theme script.
+ * The same page with everything a soft navigation already has removed.
  *
- * The router fetches this instead of the full document, so a navigation
- * transfers the body and that route's CSS fragments rather than re-sending the
- * ~30KB of shell every page repeats. It is still a parseable HTML document, so
- * `DOMParser` sorts the head tags from the body markup with no bespoke format
- * to keep in sync -- and the head is rendered by the very same `headTags`, so
- * the two can never disagree about a canonical or an og: tag.
+ * It is still a parseable HTML document, so `DOMParser` sorts the head tags
+ * from the body markup with no bespoke format to keep in sync -- and the head
+ * is rendered by the very same `pageHead`, so the two can never disagree about
+ * a canonical or an og: tag.
  */
 export function renderPartial(options: PartialOptions): string {
-  const { head, body, css, islands, siteUrl } = options
-  const headHtml = renderToStaticMarkup(<>{headTags(head, siteUrl)}</>)
   return (
-    `<!doctype html><html><head>${headHtml}` +
-    `<meta name="shell-id" content="${options.shellId}">${jsonLdScript(head)}` +
-    `<style id="css-page">${css.page}</style></head>` +
-    `<body>${body}${islandsScript(islands)}</body></html>`
+    `<!doctype html>${pageHead(options)}` +
+    `<style id="css-page">${options.css.page}</style>` +
+    `<body>${finishBody(options)}`
   )
 }
 

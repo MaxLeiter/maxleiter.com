@@ -7,7 +7,7 @@ import FileTreeIsland from '@islands/file-tree'
 import type { TreeNode } from '@islands/file-tree'
 import type { ShotItem } from '@islands/shot-grid'
 import { Island } from '@framework/render/islands'
-import { optimizedUrl } from '@framework/render/images'
+import { optimizedUrl, type ImgProps } from '@framework/render/images'
 import { DEFAULT_API_ORIGIN } from '@lib/emoji-search/engines'
 
 /**
@@ -26,6 +26,7 @@ export type ArticleImageComponent = (props: {
   alt?: string
   width?: number
   height?: number
+  layout?: ImgProps['layout']
 }) => ReactElement
 
 export interface IslandComponentOptions {
@@ -146,6 +147,14 @@ interface ShotProps {
   sources?: string[]
 }
 
+/** A grid cell, as app/mdx/components/shot-grid.css lays it out. */
+const SHOT_LAYOUT = {
+  sizes:
+    '(max-width:600px) calc(100vw - 48px),' +
+    '(max-width:1072px) calc(50vw - 32px),504px',
+  max: 552,
+}
+
 /**
  * `Shot` needs the article image component, which lives in
  * `static-components.tsx`. It is passed in rather than imported so the
@@ -172,6 +181,7 @@ function makeShot(Image: ArticleImageComponent) {
         controls
         playsInline
         preload="metadata"
+        {...{ loading: 'lazy' }}
         aria-label={alt || undefined}
       >
         {[src, ...(sources ?? [])].map((source) => (
@@ -181,7 +191,13 @@ function makeShot(Image: ArticleImageComponent) {
     ) : (
       // Through the optimizer like every other post image, rather than the raw
       // blob URL the client-side version used.
-      <Image src={src} alt={alt} width={width} height={height} />
+      <Image
+        src={src}
+        alt={alt}
+        width={width}
+        height={height}
+        layout={SHOT_LAYOUT}
+      />
     )
 
     return (
@@ -212,7 +228,6 @@ function toShotItems(children: ReactNode): ShotItem[] {
     if (!props.src || mimeForSrc(props.src)) return
     const caption = flattenText(props.caption).trim()
     items.push({
-      src: props.src,
       full: UNOPTIMIZABLE.test(props.src)
         ? props.src
         : optimizedUrl(props.src, LIGHTBOX_WIDTH),

@@ -1,19 +1,10 @@
 /* The Minecraft inventory grid in app/mdx/island-components.tsx. Static markup,
    no JavaScript: the tooltips are `.mc-slot:hover .mc-tooltip` below. */
 
+/* ASCII only, which is every item and mod name. */
 @font-face {
   font-family: 'Minecraft';
-  src: url('/fonts/MinecraftRegular.otf') format('opentype');
-  font-weight: normal;
-  font-style: normal;
-  font-display: swap;
-}
-
-@font-face {
-  font-family: 'Minecraft';
-  src: url('/fonts/MinecraftBold.otf') format('opentype');
-  font-weight: bold;
-  font-style: normal;
+  src: url('/fonts/MinecraftRegular.woff2');
   font-display: swap;
 }
 

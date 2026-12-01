@@ -11,12 +11,13 @@ import type { BuildContext } from '../shared/types'
  * Extended + Greek + Cyrillic range across a 100-900 weight axis, ~58 KB each.
  * Three things are cut: every codepoint the site does not render, the weight
  * axis outside the range its CSS asks for, and every OpenType feature no rule
- * turns on. Each face is two files (see SLICES), and the core one is preloaded
- * on every page, so this is the largest item on a first visit and it is on
- * the critical path.
+ * turns on. `scripts/cut-fonts.py` then cuts the files pages preload from the
+ * two core subsets. Those are the largest item on a first visit, and on the
+ * critical path.
  *
- * The subsets are committed to `app/fonts/` so a clean build does no work.
- * A change to SUBSET_SPEC bumps the manifest hash and regenerates them.
+ * Both stages are committed to `app/fonts/` so a clean build does no work. A
+ * change to SUBSET_SPEC bumps the manifest hash and regenerates the first; the
+ * build then fails with the command that regenerates the second.
  */
 
 /** Basic Latin. */
@@ -44,7 +45,7 @@ const LATIN1_RENDERED: readonly number[] = [0x00a0, 0x00ae, 0x00b0, 0x00b7]
  *
  * Emoji (⚠ ❗ 🎉 🤷 and U+FE0F), ツ, ⌘, ✕ and ▸ are deliberately absent:
  * Geist has no glyphs for them, so they fall through to the system font
- * either way. The diagram glyphs Geist Mono lacks are drawn (`drawn` below).
+ * either way. The diagram glyphs Geist Mono lacks are drawn (cut-fonts.py).
  */
 const SUBSET_EXTRAS: readonly number[] = [
   // General Punctuation: – — ‘ ’ ‚ “ ” „ • … and the zero-width joiner
@@ -103,28 +104,11 @@ interface FontSource {
   stem: string
   /** Path under node_modules/geist/dist/fonts. */
   source: string
-  /** CSS `font-family` the site's tokens point at. */
-  family: string
-  /**
-   * Has a committed face of diagram glyphs the source lacks, drawn by
-   * scripts/box-drawing.py: `<stem>-box.woff2`, and `<stem>-box.json` naming
-   * its codepoints and the core subset it was cut from.
-   */
-  drawn?: boolean
 }
 
 const FONTS: readonly FontSource[] = [
-  {
-    stem: 'GeistSans',
-    source: 'geist-sans/Geist-Variable.woff2',
-    family: 'Geist Variable',
-  },
-  {
-    stem: 'GeistMono',
-    source: 'geist-mono/GeistMono-Variable.woff2',
-    family: 'Geist Mono Variable',
-    drawn: true,
-  },
+  { stem: 'GeistSans', source: 'geist-sans/Geist-Variable.woff2' },
+  { stem: 'GeistMono', source: 'geist-mono/GeistMono-Variable.woff2' },
 ]
 
 interface Slice {
@@ -141,19 +125,7 @@ const LATIN1_REST = range(LATIN1_SUPPLEMENT).filter(
   (code) => !LATIN1_RENDERED.includes(code),
 )
 
-/**
- * The first slice is the core: preloaded on every page, and claiming every
- * codepoint no other face of its family claims. Every other face is fetched
- * only where its characters render, and claims exactly its own codepoints.
- *
- * Where two faces of one family overlap, the browser takes the last one
- * declared that covers the character, so the ranges are kept disjoint by
- * construction rather than by order. A character in no face still reaches the
- * core and falls through to the system font, and the descriptor in every
- * document's head stays short. Which system font is not ours to pick: macOS
- * chooses partly from the primary file's cmap, which is why diagram glyphs
- * are drawn rather than left to fallback.
- */
+/** `subset` is what cut-fonts.py reads; `latin1` is served as it is. */
 const SLICES: readonly Slice[] = [
   {
     suffix: 'subset',
@@ -163,12 +135,14 @@ const SLICES: readonly Slice[] = [
 ]
 
 export interface FontResult {
-  /** `@font-face` blocks plus the `--font-geist-*` custom properties. */
+  /** The `@font-face` blocks every page carries. */
   css: string
-  /** Absolute paths (site-relative URLs) to preload in `<head>`. */
-  preload: string[]
-  /** Per-file byte counts against the source face, for reporting. */
-  sizes: { name: string; before: number; after: number }[]
+  /** Faces for rarer characters, and what a page has when it needs one. */
+  gated: { name: string; css: string; test: RegExp }[]
+  /** Site-relative URLs to preload: always, or on pages matching `test`. */
+  preload: { href: string; test?: RegExp }[]
+  /** Served file sizes, for reporting. */
+  sizes: { name: string; bytes: number }[]
 }
 
 interface SubsetOptions {
@@ -185,29 +159,13 @@ type SubsetFont = (
   options: SubsetOptions,
 ) => Promise<Buffer>
 
-/**
- * The codepoints as a `unicode-range` descriptor, `U+a1-ad,U+af,...`, or with
- * `invert` every other codepoint in Unicode.
- */
-function unicodeRange(
-  codepoints: readonly number[],
-  { invert = false } = {},
-): string {
-  let runs: [number, number][] = []
+/** The codepoints as a `unicode-range` descriptor: `U+a1-ad,U+af,...`. */
+function unicodeRange(codepoints: readonly number[]): string {
+  const runs: [number, number][] = []
   for (const code of [...codepoints].sort((a, b) => a - b)) {
     const last = runs.at(-1)
     if (last && code === last[1] + 1) last[1] = code
     else runs.push([code, code])
-  }
-  if (invert) {
-    const gaps: [number, number][] = []
-    let next = 0
-    for (const [from, to] of runs) {
-      if (from > next) gaps.push([next, from - 1])
-      next = to + 1
-    }
-    if (next <= 0x10ffff) gaps.push([next, 0x10ffff])
-    runs = gaps
   }
   return runs
     .map(([from, to]) =>
@@ -243,75 +201,13 @@ function geistFontDir(root: string): string {
   return path.join(path.dirname(entry), 'fonts')
 }
 
-const DRAW = 'uv run --with fonttools --with brotli scripts/box-drawing.py'
-
-/**
- * The committed face of drawn glyphs, with the codepoints its sidecar names.
- * The glyphs are cut from the core subset's own bars, so a core that has
- * changed since -- a `geist` upgrade, a new weight axis -- fails the build
- * rather than serving corners drawn to someone else's metrics.
- */
-async function readDrawn(
-  fontDir: string,
-  stem: string,
-  core: { name: string; data: Buffer },
-): Promise<{ name: string; codepoints: readonly number[]; data: Buffer }> {
-  const name = `${stem}-box`
-  const file = path.join(fontDir, `${name}.woff2`)
-  const [data, sidecar] = await Promise.all([
-    fs.readFile(file),
-    fs.readFile(path.join(fontDir, `${name}.json`), 'utf8'),
-  ]).catch(() => {
-    throw new Error(`${name} is missing: run \`${DRAW}\``)
-  })
-  const { codepoints, from } = JSON.parse(sidecar) as {
-    codepoints: number[]
-    from: string
-  }
-  if (from !== hash(core.data)) {
-    throw new Error(
-      `${name} was drawn from an older ${core.name}: run \`${DRAW}\``,
-    )
-  }
-  return { name, codepoints, data }
-}
-
-/**
- * Subset both Geist faces (writing the committed artifacts if absent), copy
- * them into `${ctx.staticDir}/_assets` under a content hash, register them in
- * `ctx.assets` and return the CSS the shell needs.
- */
-export async function prepareFonts(ctx: BuildContext): Promise<FontResult> {
-  const fontDir = path.join(ctx.root, 'app', 'fonts')
-  const assetDir = path.join(ctx.staticDir, '_assets')
-  await fs.mkdir(fontDir, { recursive: true })
-  await fs.mkdir(assetDir, { recursive: true })
-
+/** Regenerates any subset whose spec has changed since it was committed. */
+async function subsetFonts(root: string, fontDir: string): Promise<void> {
   const manifestPath = path.join(fontDir, 'subset-manifest.json')
-  let manifest: Record<string, string> = {}
-  try {
-    manifest = JSON.parse(await fs.readFile(manifestPath, 'utf8')) as Record<
-      string,
-      string
-    >
-  } catch {
-    manifest = {}
-  }
-
-  let subsetFont: SubsetFont | undefined
-  const sizes: FontResult['sizes'] = []
-  const faces: string[] = []
-  const preload: string[] = []
+  const previous = await fs.readFile(manifestPath, 'utf8').catch(() => '{}')
+  const manifest = JSON.parse(previous) as Record<string, string>
 
   for (const font of FONTS) {
-    const sourcePath = path.join(geistFontDir(ctx.root), font.source)
-    const original = await fs.readFile(sourcePath)
-    const family: {
-      name: string
-      codepoints: readonly number[]
-      data: Buffer
-    }[] = []
-
     for (const slice of SLICES) {
       const name = `${font.stem}-${slice.suffix}`
       const subsetPath = path.join(fontDir, `${name}.woff2`)
@@ -320,66 +216,130 @@ export async function prepareFonts(ctx: BuildContext): Promise<FontResult> {
         `${SUBSET_SPEC}:${WEIGHT_AXIS.min}-${WEIGHT_AXIS.max}:` +
           `${LAYOUT_FEATURES.join(',')}:${text}`,
       )
+      if (manifest[name] === specKey && (await exists(subsetPath))) continue
 
-      const stale = manifest[name] !== specKey || !(await exists(subsetPath))
-      if (stale) {
-        if (!subsetFont) {
-          const required = createRequire(import.meta.url)
-          subsetFont = required('subset-font') as SubsetFont
-        }
-        const subset = await subsetFont(original, text, {
+      const required = createRequire(import.meta.url)
+      const subsetFont = required('subset-font') as SubsetFont
+      const original = await fs.readFile(
+        path.join(geistFontDir(root), font.source),
+      )
+      await fs.writeFile(
+        subsetPath,
+        await subsetFont(original, text, {
           targetFormat: 'woff2',
           variationAxes: { wght: WEIGHT_AXIS },
           keepFeatures: LAYOUT_FEATURES,
-        })
-        await fs.writeFile(subsetPath, subset)
-        manifest[name] = specKey
-      }
-      family.push({
-        name,
-        codepoints: slice.codepoints,
-        data: await fs.readFile(subsetPath),
-      })
-    }
-
-    const [core] = family
-    if (font.drawn) family.push(await readDrawn(fontDir, font.stem, core))
-
-    const claimed = family.slice(1).flatMap((face) => face.codepoints)
-    for (const face of family) {
-      const url = `/_assets/${face.name}.${hash(face.data)}.woff2`
-      await fs.writeFile(path.join(ctx.staticDir, url.slice(1)), face.data)
-      ctx.assets[`${face.name}.woff2`] = url
-
-      sizes.push({
-        name: face.name,
-        before: original.byteLength,
-        after: face.data.byteLength,
-      })
-      if (face === core) preload.push(url)
-      const claims =
-        face === core
-          ? unicodeRange(claimed, { invert: true })
-          : unicodeRange(face.codepoints)
-      faces.push(
-        // The descriptor has to match the instanced axis, or the browser asks
-        // for a weight the file cannot render and synthesises one.
-        `@font-face{font-family:'${font.family}';font-style:normal;` +
-          `font-weight:${WEIGHT_AXIS.min} ${WEIGHT_AXIS.max};font-display:swap;` +
-          `src:url('${url}') format('woff2');unicode-range:${claims}}`,
+        }),
       )
+      manifest[name] = specKey
     }
   }
 
   // Write only on change: the dev server watches app/, and rewriting an
   // identical manifest on every build retriggered the build forever.
   const manifestText = `${JSON.stringify(manifest, null, 2)}\n`
-  const previous = await fs.readFile(manifestPath, 'utf8').catch(() => '')
   if (previous !== manifestText) await fs.writeFile(manifestPath, manifestText)
+}
 
-  const css = `${faces.join('')}:root{--font-geist-sans:'${
-    FONTS[0].family
-  }';--font-geist-mono:'${FONTS[1].family}'}`
+const CUT =
+  'uv run --with fonttools --with brotli --with skia-pathops scripts/cut-fonts.py'
 
-  return { css, preload, sizes }
+/**
+ * The codepoints of the symbols face, after checking the cut files came from
+ * the subsets now on disk. A subset that has changed since -- a `geist`
+ * upgrade, a new codepoint -- fails the build rather than serving a stale cut.
+ */
+async function readCut(fontDir: string): Promise<number[]> {
+  const { symbols, from } = JSON.parse(
+    await fs.readFile(path.join(fontDir, 'cut.json'), 'utf8'),
+  ) as { symbols: number[]; from: Record<string, string> }
+  for (const [name, expected] of Object.entries(from)) {
+    const data = await fs.readFile(path.join(fontDir, `${name}.woff2`))
+    if (hash(data) !== expected) {
+      throw new Error(`${name} changed since it was cut: run \`${CUT}\``)
+    }
+  }
+  return symbols
+}
+
+/** Must match SANS_WEIGHTS in scripts/cut-fonts.py. */
+const SANS_WEIGHTS = ['400', '600', '700']
+const AXIS = `${WEIGHT_AXIS.min} ${WEIGHT_AXIS.max}`
+
+/**
+ * Copies the served faces into `${ctx.staticDir}/_assets` under a content
+ * hash, registers them in `ctx.assets` and returns the CSS the shell needs.
+ *
+ * The core faces declare no `unicode-range`. Where faces of one family and
+ * weight overlap, the last one declared that covers a character wins, and the
+ * gated faces ship in the page sheet, after the base one. Two traps: a browser
+ * picks a weight first and only then looks at ranges, so the one Latin-1 sans
+ * file is declared once per static weight; and a descriptor has to match what
+ * the file can render, or the browser synthesises the weight.
+ */
+export async function prepareFonts(ctx: BuildContext): Promise<FontResult> {
+  const fontDir = path.join(ctx.root, 'app', 'fonts')
+  await fs.mkdir(path.join(ctx.staticDir, '_assets'), { recursive: true })
+  await subsetFonts(ctx.root, fontDir)
+  const symbols = await readCut(fontDir)
+
+  const sizes: FontResult['sizes'] = []
+  const publish = async (name: string): Promise<string> => {
+    const data = await fs.readFile(path.join(fontDir, `${name}.woff2`))
+    const url = `/_assets/${name}.${hash(data)}.woff2`
+    await fs.writeFile(path.join(ctx.staticDir, url.slice(1)), data)
+    ctx.assets[`${name}.woff2`] = url
+    sizes.push({ name, bytes: data.byteLength })
+    return url
+  }
+  const face = (
+    family: string,
+    weight: string,
+    url: string,
+    codepoints?: readonly number[],
+  ) =>
+    `@font-face{font-family:${family};font-weight:${weight};` +
+    `font-display:swap;src:url(${url})` +
+    `${codepoints ? `;unicode-range:${unicodeRange(codepoints)}` : ''}}`
+  const anyOf = (codepoints: readonly number[]) =>
+    new RegExp(`[${String.fromCodePoint(...codepoints)}]`)
+
+  const sans: string[] = []
+  for (const weight of SANS_WEIGHTS) {
+    sans.push(await publish(`GeistSans-${weight}`))
+  }
+  const mono = await publish('GeistMono-core')
+  const sansLatin1 = await publish('GeistSans-latin1')
+  const monoLatin1 = await publish('GeistMono-latin1')
+  const monoSymbols = await publish('GeistMono-symbols')
+
+  return {
+    css:
+      SANS_WEIGHTS.map((w, i) => face('Geist', w, sans[i])).join('') +
+      face('Geist Mono', AXIS, mono),
+    gated: [
+      {
+        name: 'font-latin1',
+        css:
+          SANS_WEIGHTS.map((w) =>
+            face('Geist', w, sansLatin1, LATIN1_REST),
+          ).join('') + face('Geist Mono', AXIS, monoLatin1, LATIN1_REST),
+        test: anyOf(LATIN1_REST),
+      },
+      {
+        name: 'font-symbols',
+        css: face('Geist Mono', AXIS, monoSymbols, symbols),
+        test: anyOf(symbols),
+      },
+    ],
+    // A bold face is found at first layout anyway; this only spares the pages
+    // that visibly need one the swap from a fallback.
+    preload: [
+      { href: sans[0] },
+      { href: mono },
+      { href: sans[1], test: /<th[ >]/ },
+      { href: sans[2], test: /<(strong|b)>/ },
+    ],
+    sizes,
+  }
 }

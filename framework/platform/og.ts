@@ -234,13 +234,12 @@ export async function writeOgImages(ctx: BuildContext): Promise<OgResult> {
   await fsp.mkdir(cacheDir, { recursive: true })
 
   const fontPath = path.join(ctx.root, 'app', 'fonts', 'Inter-Medium.ttf')
-  let fontData: Buffer | undefined
-  let ImageResponse: ImageResponseCtor | undefined
+  let renderer: Promise<[ImageResponseCtor, Buffer]> | undefined
 
   let rendered = 0
   let cached = 0
 
-  for (const entry of cards(ctx)) {
+  const write = async (entry: Card): Promise<void> => {
     const digest = crypto
       .createHash('sha256')
       .update(
@@ -263,8 +262,10 @@ export async function writeOgImages(ctx: BuildContext): Promise<OgResult> {
       png = await fsp.readFile(cachePath)
       cached++
     } catch {
-      ImageResponse ??= await loadImageResponse()
-      fontData ??= await fsp.readFile(fontPath)
+      const [ImageResponse, fontData] = await (renderer ??= Promise.all([
+        loadImageResponse(),
+        fsp.readFile(fontPath),
+      ]))
       const response = new ImageResponse(card(entry), {
         width: WIDTH,
         height: HEIGHT,
@@ -279,6 +280,7 @@ export async function writeOgImages(ctx: BuildContext): Promise<OgResult> {
     await fsp.mkdir(path.dirname(out), { recursive: true })
     await fsp.writeFile(out, png)
   }
+  await Promise.all(cards(ctx).map(write))
 
   return {
     total: rendered + cached,

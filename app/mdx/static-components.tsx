@@ -1,11 +1,16 @@
 import React, { type ReactNode } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { diffLines } from 'diff'
-import Link from '@components/link'
 import Info from '@components/icons/info'
 import Home from '@components/icons/home'
 import { MDXNote } from './components/mdx-note'
 import { createIslandComponents, flattenText } from './island-components'
-import { Img, optimizedUrl, urlDims } from '@framework/render/images'
+import {
+  Img,
+  optimizedUrl,
+  urlDims,
+  type ImgProps,
+} from '@framework/render/images'
 import type { TweetMap } from '@framework/content/tweets'
 import type { DimensionMap } from '@framework/content/dimensions'
 // Deep import on purpose; see the note on makeTweet below.
@@ -34,11 +39,11 @@ export interface MdxComponentOptions {
 
 /**
  * The first image in an article body is the LCP candidate, so it renders eager
- * and high priority while everything below it stays lazy.
+ * and high priority while everything below it stays lazy. Whether it is really
+ * above the fold depends on the text before it, which only the finished page
+ * shows; `framework/render/index.ts` takes the priority back when it is not.
  *
- * Next got this for free by preloading every post image; dropping those
- * preloads is a win everywhere except the one image above the fold. The
- * counter is module state reset by `resetArticleImages()` before each page
+ * The counter is module state reset by `resetArticleImages()` before each page
  * renders, which is safe because `renderToStaticMarkup` is synchronous.
  */
 let articleImageCount = 0
@@ -59,31 +64,113 @@ function ArticleImage({
   alt,
   width,
   height,
+  layout,
 }: {
   src: string
   alt?: string
-  width?: number
-  height?: number
+  /** A string when the post wrote `width="500"`. */
+  width?: number | string
+  height?: number | string
+  layout?: ImgProps['layout']
 }) {
   const isFirst = articleImageCount === 0
   articleImageCount += 1
-  // Precedence: an explicit prop, then a complete `?width=&height=` pair the
-  // author wrote, then the measured size. A URL carrying only `?w=` is a
-  // half-hint whose missing side would fall back to a guessed 450, so the
-  // measurement wins there.
+  // The width is an explicit prop, then a complete `?width=&height=` pair the
+  // author wrote, then the measured size. The height follows from it whenever
+  // the file has been measured: `height:auto` lays the image out at its real
+  // ratio once it loads, so a stated height that disagrees is a layout shift.
   const url = urlDims(src)
   const stated =
     url.width !== undefined && url.height !== undefined ? url : undefined
   const measured = imageDimensions[src]
+  const w = Number(width) || stated?.width || measured?.width
+  const h =
+    measured && w
+      ? Math.round((w * measured.height) / measured.width)
+      : Number(height) || stated?.height
   return (
     <Img
       src={src}
       alt={alt ?? ''}
-      width={width ?? stated?.width ?? measured?.width}
-      height={height ?? stated?.height ?? measured?.height}
+      width={w}
+      height={h}
+      intrinsicWidth={measured?.width}
+      layout={layout}
       priority={isFirst}
     />
   )
+}
+
+/* --------------------------------------------------- frames and video -- */
+
+const YOUTUBE = /^https:\/\/www\.youtube\.com\/embed\/([\w-]+)(?:\?(.*))?$/
+
+/**
+ * A YouTube embed is about a megabyte of script before anyone presses play, so
+ * it renders as its thumbnail, and the click swaps in the real player from the
+ * `<template>`. Without JavaScript it is a link to the video.
+ *
+ * The handler is an inline attribute because two pages need it and the runtime
+ * rides in all of them. React will not render one, hence the raw markup.
+ */
+function Frame(props: React.IframeHTMLAttributes<HTMLIFrameElement>) {
+  const [, id, query] = YOUTUBE.exec(props.src ?? '') ?? []
+  if (!id) return <iframe {...props} title={props.title} loading="lazy" />
+
+  const params = new URLSearchParams(query)
+  const start = params.get('start')
+  params.set('autoplay', '1')
+  const allow = new Set(['autoplay', ...(props.allow ?? '').split(/;\s*/)])
+  articleImageCount += 1
+  const facade = renderToStaticMarkup(
+    <a
+      href={`https://www.youtube.com/watch?v=${id}${start ? `&t=${start}` : ''}`}
+      className="yt"
+      aria-label={`Play: ${props.title}`}
+    >
+      {/* oxlint-disable-next-line nextjs/no-img-element */}
+      <img
+        src={optimizedUrl(`https://i.ytimg.com/vi/${id}/hqdefault.jpg`, 640)}
+        alt=""
+        loading={articleImageCount === 1 ? 'eager' : 'lazy'}
+        fetchPriority={articleImageCount === 1 ? 'high' : undefined}
+      />
+      <svg viewBox="0 0 68 48" aria-hidden="true">
+        <rect width="68" height="48" rx="12" fill="#f03" />
+        <path d="M45 24 27 14v20" fill="#fff" />
+      </svg>
+      <template>
+        <iframe
+          {...props}
+          title={props.title}
+          src={`https://www.youtube.com/embed/${id}?${params}`}
+          allow={[...allow].filter(Boolean).join('; ')}
+          style={{ width: '100%', height: '100%' }}
+        />
+      </template>
+    </a>,
+  ).replace(
+    '<a ',
+    '<a onclick="this.replaceWith(this.lastChild.content);return false" ',
+  )
+  // The wrapper is the box the iframe would have been. YouTube's own snippet
+  // sizes it with attributes, which a div ignores.
+  const box = {
+    ...(props.width ? { width: `${props.width}px`, maxWidth: '100%' } : {}),
+    ...(props.height ? { height: `${props.height}px` } : {}),
+    ...(props.height || props.style?.height ? {} : { aspectRatio: '16/9' }),
+    ...props.style,
+  }
+  return <div style={box} dangerouslySetInnerHTML={{ __html: facade }} />
+}
+
+/**
+ * Fetches a video's first frame when it nears the viewport, not with the page.
+ * A browser without `loading` on `<video>` ignores it.
+ */
+function Video(props: React.VideoHTMLAttributes<HTMLVideoElement>) {
+  // oxlint-disable-next-line jsx-a11y/media-has-caption -- the post's own element
+  return <video preload="metadata" {...props} {...{ loading: 'lazy' }} />
 }
 
 /* ---------------------------------------------------------------- diff -- */
@@ -237,18 +324,22 @@ export function createMdxComponents(options: MdxComponentOptions) {
     }: React.AnchorHTMLAttributes<HTMLAnchorElement>) => {
       const isExternal = Boolean(href?.startsWith('http'))
       return (
-        <Link
+        // An explicit tabindex is what makes Safari tab to a link by default.
+        <a
+          tabIndex={0}
           {...props}
           href={href ?? ''}
           target={isExternal ? '_blank' : undefined}
           rel={isExternal ? 'noopener noreferrer' : undefined}
         >
           {children}
-        </Link>
+        </a>
       )
     },
     img: ArticleImage,
     Image: ArticleImage,
+    Frame,
+    Video,
     // A wide table scrolls inside this div on phones. `display:block` on the
     // table itself did the same in Chrome, but Safari let the page pan instead.
     table: (props: React.TableHTMLAttributes<HTMLTableElement>) => (

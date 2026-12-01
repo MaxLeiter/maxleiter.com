@@ -11,27 +11,6 @@ import { PageShell } from './shell'
  * into the article across a cross-document navigation.
  */
 
-const PROSE_CLASS = `prose prose-sm max-w-none dark:prose-invert
-                        prose-headings:font-mono
-                        prose-p:leading-relaxed
-                        prose-a:no-underline
-                        prose-code:px-1 prose-code:py-0.5 prose-code:rounded
-                        prose-pre:border
-                        prose-img:rounded-lg prose-img:border
-                        prose-strong:font-semibold`
-
-const PROSE_VARS = {
-  '--prose-headings': 'var(--article-color)',
-  '--prose-body': 'var(--article-color)',
-  '--prose-links': 'var(--link)',
-  '--prose-code': 'var(--article-color)',
-  '--prose-pre-bg': 'var(--lighter-gray)',
-  '--prose-pre-border': 'var(--border-color)',
-  '--prose-blockquote-border': 'var(--light-gray)',
-  '--prose-blockquote-text': 'var(--gray)',
-  '--prose-img-border': 'var(--border-color)',
-} as CSSProperties
-
 interface ArticleProps {
   title: string
   date: string
@@ -76,7 +55,7 @@ function Article({
       </div>
 
       <h1
-        className="text-3xl font-mono font-bold mb-2! mt-2! leading-10"
+        className="text-3xl/10 font-mono font-bold mb-2! mt-2!"
         style={{ color: 'var(--article-color)' }}
       >
         {title}
@@ -90,9 +69,7 @@ function Article({
         </p>
       )}
 
-      <div className={PROSE_CLASS} style={PROSE_VARS}>
-        {content}
-      </div>
+      <div>{content}</div>
 
       <footer
         className="mt-8 pt-5 border-t text-sm"
@@ -149,7 +126,7 @@ export function BlogPostPage({
         { name: 'blog', href: '/blog' },
         { name: slug, href: `/blog/${slug}` },
       ]}
-      minimizeHref={`/?openPost=${slug}`}
+      minimizeHref={`/?openPost=blog/${slug}`}
       toolbar={toolbar}
     >
       <Article
@@ -185,7 +162,7 @@ export function NotePage({
         { name: 'notes', href: '/notes' },
         { name: slug, href: `/notes/${slug}` },
       ]}
-      minimizeHref={`/?openPost=${slug}`}
+      minimizeHref={`/?openPost=notes/${slug}`}
       toolbar={toolbar}
     >
       <Article

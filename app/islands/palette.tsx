@@ -1,6 +1,5 @@
 import { useCallback, useRef, useState, useSyncExternalStore } from 'react'
 import type {
-  CSSProperties,
   KeyboardEvent as ReactKeyboardEvent,
   PointerEvent as ReactPointerEvent,
 } from 'react'
@@ -8,11 +7,10 @@ import type {
 /**
  * The Cmd/Ctrl+K command palette.
  *
- * This file is rendered twice: React renders it at build time inside the
- * `<Island name="palette" hidden>` wrapper that every page carries, and the
- * client bundle renders the same source through preact/compat when the island
- * mounts. Sharing one component is what makes the SSR shell and the hydrated
- * first render identical, so preact patches nothing on mount.
+ * React renders this at build time into the hidden `<Island name="palette">`
+ * every full document carries, and preact hydrates the same source when the
+ * island mounts. The build renders the overlay and the input and stops: the
+ * results are client-only, so they cost a page nothing until someone opens it.
  *
  * The runtime (framework/client/runtime.ts) owns the shortcut: it unhides the
  * wrapper and focuses the input before this module has loaded, so the first
@@ -21,6 +19,8 @@ import type {
  * before the first client render, so the controlled value agrees with the
  * input's real value and preact never writes over it.
  */
+
+const IS_CLIENT = typeof document !== 'undefined'
 
 export interface SearchIndexItem {
   type: 'blog' | 'note' | 'project'
@@ -49,6 +49,8 @@ const TYPE_LABELS: Record<PaletteItem['type'], string> = {
   project: 'Project',
 }
 
+const EXTERNAL = { target: '_blank', rel: 'noopener noreferrer' }
+
 const SELECTED_BG = 'rgba(255, 255, 255, 0.15)'
 const HOVER_BG = 'rgba(255, 255, 255, 0.08)'
 
@@ -56,8 +58,8 @@ const HOVER_BG = 'rgba(255, 255, 255, 0.08)'
  * The search index is a module-scoped store, not component state.
  *
  * `/search-index.json` is a static file written by framework/platform/feeds.ts with the
- * same shape the Next `/api/search-index` route returned. This island is
- * `on="interaction"`, so its chunk is only fetched when the palette opens:
+ * same shape the Next `/api/search-index` route returned. This island's chunk
+ * is only fetched when the palette opens:
  * starting the request at module scope is the same moment a mount effect would
  * have started it, and it lets the component read the result through
  * `useSyncExternalStore` instead of mirroring an async source into `useState`.
@@ -76,7 +78,7 @@ const getIndex = () => index
 
 // This module is also imported by the server build to render the SSR shell,
 // where there is no origin to resolve `/search-index.json` against.
-if (typeof document !== 'undefined') {
+if (IS_CLIENT) {
   void fetch('/search-index.json')
     .then((res) => {
       if (!res.ok) throw new Error(`search index: ${res.status}`)
@@ -93,8 +95,10 @@ if (typeof document !== 'undefined') {
 
 /** The value the visitor typed into the SSR'd input before this module ran. */
 function typedBeforeHydration(): string {
-  if (typeof document === 'undefined') return ''
-  const input = document.querySelector<HTMLInputElement>('[data-palette-input]')
+  if (!IS_CLIENT) return ''
+  const input = document.querySelector<HTMLInputElement>(
+    '[data-island=palette] input',
+  )
   return input?.value ?? ''
 }
 
@@ -132,16 +136,6 @@ export default function Palette() {
     inputRef.current?.blur()
   }
 
-  const navigate = (item: PaletteItem) => {
-    if (item.external) {
-      window.open(item.href, '_blank', 'noopener,noreferrer')
-      close()
-      return
-    }
-    close()
-    window.location.href = item.href
-  }
-
   /**
    * Keys are handled on the overlay, not on `window`. The runtime focuses the
    * input before this module loads and the input lives inside the overlay, so
@@ -171,11 +165,9 @@ export default function Palette() {
       return
     }
     if (event.key === 'Enter') {
-      const item = filtered[selectedIndex]
-      if (item) {
-        event.preventDefault()
-        navigate(item)
-      }
+      // Results are real links, so the router handles them like any other.
+      event.preventDefault()
+      document.getElementById(`palette-option-${selectedIndex}`)?.click()
     }
   }
 
@@ -199,10 +191,10 @@ export default function Palette() {
     }
   }
 
-  const activeId =
-    filtered.length > 0 && filtered[selectedIndex]
-      ? `palette-option-${selectedIndex}`
-      : undefined
+  // Rendered by the build too: hydration writes no attributes.
+  const activeId = filtered[selectedIndex]
+    ? `palette-option-${selectedIndex}`
+    : undefined
 
   return (
     // The overlay IS the backdrop and the input inside it is what holds focus,
@@ -234,7 +226,6 @@ export default function Palette() {
           <input
             ref={attachInput}
             type="text"
-            data-palette-input
             value={search}
             onChange={(event) => {
               setSearch((event.target as HTMLInputElement).value)
@@ -250,40 +241,29 @@ export default function Palette() {
             autoComplete="off"
             spellCheck={false}
             className="w-full bg-transparent outline-none font-mono"
-            style={
-              {
-                fontSize: '16px',
-                color: 'var(--fg)',
-                opacity: 0.9,
-                '--placeholder-color': 'var(--fg)',
-              } as CSSProperties
-            }
+            style={{ fontSize: '16px', color: 'var(--fg)', opacity: 0.9 }}
           />
         </div>
 
         <div className="max-h-96 overflow-y-auto px-2 py-2">
-          {filtered.length === 0 ? (
+          {!IS_CLIENT ? null : filtered.length === 0 ? (
             <div className="px-4 py-3 text-sm" style={{ color: 'var(--gray)' }}>
               No results found
             </div>
           ) : (
-            <div
-              id="palette-results"
-              data-palette-results
-              role="listbox"
-              aria-label="Results"
-            >
+            <div id="palette-results" role="listbox" aria-label="Results">
               {filtered.map((item, index) => (
-                <button
+                <a
                   key={`${item.type}-${item.href}`}
                   id={`palette-option-${index}`}
-                  type="button"
+                  href={item.href}
+                  {...(item.external && EXTERNAL)}
                   role="option"
                   aria-selected={index === selectedIndex}
                   aria-label={`${TYPE_LABELS[item.type]}: ${item.title}`}
                   tabIndex={-1}
-                  onClick={() => navigate(item)}
-                  className="w-full text-left px-4 py-3 rounded transition-colors font-mono"
+                  onClick={close}
+                  className="block px-4 py-3 rounded transition-colors font-mono"
                   style={{
                     backgroundColor:
                       index === selectedIndex ? SELECTED_BG : 'transparent',
@@ -309,7 +289,7 @@ export default function Palette() {
                   <div style={{ color: 'var(--fg)', opacity: 0.9 }}>
                     {item.title}
                   </div>
-                </button>
+                </a>
               ))}
             </div>
           )}

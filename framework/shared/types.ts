@@ -73,7 +73,7 @@ export interface BuildContext {
   /** Hardcoded Vercel posts, merged into indexes and the feed. */
   externalPosts: Post[]
   site: Site
-  /** e.g. `runtime.js` -> `/_assets/runtime.3f9a.js` */
+  /** e.g. `GeistMono.woff2` -> `/_assets/GeistMono.3f9a.woff2` */
   assets: AssetManifest
 }
 
@@ -119,9 +119,6 @@ export interface PageDef {
    */
   aliases?: string[]
 }
-
-/** What `framework/render/index.ts` exports. */
-export type GetPages = (ctx: BuildContext) => Promise<PageDef[]>
 
 /**
  * One route in `.vercel/output/routes.json`, which the build emits beside

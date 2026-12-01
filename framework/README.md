@@ -4,9 +4,9 @@ This isn't a framework. It's a build script with opinions.
 
 [`build.ts`](../build.ts) reads my posts, renders every page with React on the
 server, writes HTML files, and exits. No server. No code runs when you request
-a page. A blog post ships about 1 KB of JavaScript. The homepage, which has a
-draggable window manager on it, ships about 17 KB, none of it before first
-paint. The whole site builds in
+a page. A blog post ships about 3 KB of JavaScript. The homepage, which has a
+draggable window manager on it, adds about 9 KB after first paint, and nothing
+on a phone. The whole site builds in
 about half a second. Output is a
 [Vercel Build Output](https://vercel.com/docs/build-output-api/v3) directory,
 which is just static files plus a routing table.
@@ -38,15 +38,16 @@ thousand lines that build one website. That's the point.
    the saved theme before first paint.
 
 5. [`assets/css.ts`](./assets/css.ts) runs the Tailwind CLI over `app/styles/`
-   for the base sheet. Every other stylesheet is a fragment with a marker: a
+   and splits the result into a base sheet and what each page adds to it.
+   Every other stylesheet is a fragment with a marker: a
    page gets it only if its markup carries that class prefix. Class names are
    written already scoped, so there's no CSS-module compiler and no generated
    `.d.ts` files. Adding a sheet means adding a line to `PLAIN_SHEETS` in
    [`build.ts`](../build.ts); a sheet without one ships nowhere.
 
-6. [`assets/client.ts`](./assets/client.ts) bundles the runtime and one module
-   per island,
-   with `react` and `react-dom` aliased to Preact's compat layer. Output lands
+6. [`assets/client.ts`](./assets/client.ts) bundles the runtime, the router and
+   one module per island, with `react` and `react-dom` aliased to a thin shim
+   over Preact ([`client/react.ts`](./client/react.ts)). Output lands
    in `/_assets/` with a content hash.
 
 7. [`platform/index.ts`](./platform/index.ts) runs the parts that talk to Vercel rather than
@@ -89,8 +90,8 @@ name instead, from `openPalette()`.
 
 [`client/runtime.ts`](./client/runtime.ts) does the scheduling. It also handles
 the stuff that doesn't need an island: the theme toggle, Cmd/Ctrl+K,
-click-delegated analytics, and view-transition names. It's plain DOM code, no
-library, which is how it stays around a kilobyte.
+click-delegated analytics, and the clock. It's plain DOM code, no library,
+which is how it stays under a kilobyte and a half.
 
 The island components live in `app/islands/`: the desktop, the command palette,
 the MDX file tree, and the screenshot lightbox. They're written as normal React
@@ -100,7 +101,7 @@ bytes are smaller.
 ## Navigation and transitions
 
 Every page lazily imports [`client/router.ts`](./client/router.ts), which
-intercepts same-origin clicks and swaps the document in place, animated with a
+takes same-origin clicks and swaps the document in place, animated with a
 same-document view transition. This kills the loading indicator and the white
 flash mobile browsers show between pages. It only touches plain left-clicks on
 same-origin links with no `target`, `download` or `rel="external"`, so cmd-click
@@ -108,9 +109,9 @@ and middle-click still work.
 
 Every route is written twice, `index.html` and `index.partial.html`, and the
 router fetches the partial. That's the title, meta tags, the page's CSS fragment
-and the body, about 3 KB. A missing partial falls back to the full document.
-Links are prefetched on hover, pointer-down and when they scroll into view, so
-the click usually finds the partial already in hand.
+and the body, about 3 KB. A missing partial is a normal navigation. Links are
+prefetched on hover, touch and focus, and on touch screens when they scroll
+into view, so the click usually finds the partial already in hand.
 
 Chrome and Edge used to get a different path, Speculation Rules prerender plus a
 cross-document view transition. It was faster when the prerender fired, but it

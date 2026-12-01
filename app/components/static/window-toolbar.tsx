@@ -3,7 +3,7 @@ import { windowStyles } from '@lib/window-styles'
 /**
  * The window toolbar, with anchors where the Next version had `router.push`
  * buttons (design 3.2). Close returns to `/`, minimize returns to
- * `/?openPost=<slug>` so the homepage reopens that window. Both are now
+ * `/?openPost=<section>/<slug>` so the homepage reopens that window. Both are now
  * middle-clickable and keyboard-native, and neither needs JavaScript.
  */
 
@@ -15,7 +15,7 @@ interface BreadcrumbSegment {
 interface WindowToolbarProps {
   title: string
   segments?: BreadcrumbSegment[]
-  /** `/?openPost=<slug>`; omitted on pages that are not a post or note. */
+  /** `/?openPost=<section>/<slug>`; omitted on pages that are not a post or note. */
   minimizeHref?: string
 }
 

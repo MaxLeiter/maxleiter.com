@@ -1,3 +1,4 @@
+import { createElement } from 'react'
 import type {
   BuildContext,
   Note,
@@ -6,11 +7,18 @@ import type {
   RouteInfo,
 } from '../shared/types'
 import { absoluteUrl } from '../content'
-import { collectLanguages, getHighlighter, highlightCss } from './highlight'
-import { takeIslandManifest } from './islands'
-import { renderPostHtml } from './mdx'
+import { compactCode, lazyHighlighter } from './highlight'
+import { Island, takeIslandManifest } from './islands'
+import { createMdxCompiler, type MdxCompiler } from './mdx'
 import { getPages } from './pages'
-import { renderBody, renderPartial, renderShell, type Fonts } from './shell'
+import {
+  renderBody,
+  renderPartial,
+  renderShell,
+  type PartialOptions,
+  type ShellOptions,
+} from './shell'
+import Palette from '../../app/islands/palette'
 import { resetArticleImages } from '../../app/mdx/static-components'
 
 /**
@@ -24,8 +32,7 @@ import { resetArticleImages } from '../../app/mdx/static-components'
  * from the registry is honest about what esbuild actually bundles.
  *
  * Rendering happens in two passes. Bodies come first, because rendering them is
- * what registers island names and mints the shiki style classes; only then can
- * the stylesheet and the client bundles be built. `wrapPage` then puts each
+ * what the stylesheets are pruned against. `wrapPage` then puts each
  * body inside the shell.
  */
 
@@ -33,35 +40,78 @@ import { resetArticleImages } from '../../app/mdx/static-components'
 export interface RenderedPage extends RouteInfo {
   head: PageHead
   body: string
-  /** Island names this page actually rendered, for its own bootstrap map. */
+  /** The rules for this page's code blocks. */
+  codeCss: string
+  /** Island names this page rendered, whose scripts can add classes to it. */
   islands: string[]
 }
 
-/**
- * The union across every page, which is what the client bundler needs. Each
- * page carries only its own names, so a content page's `__islands` JSON does
- * not advertise the desktop.
- */
-let allIslands = new Set<string>()
+/** How much prose fits above an image that is still on the first screen. */
+const ABOVE_THE_FOLD_CHARS = 800
 
-export function islandManifest(): string[] {
-  return [...allIslands].sort()
+/**
+ * Decides what loads eagerly, which takes seeing the whole page.
+ *
+ * React hoists a `<link rel="preload">` for every image that is not lazy. The
+ * documents are a few packets long, so the preload scanner finds the `<img>`
+ * itself just as soon. An image that asked to be eager, or did not say (a
+ * tweet's), stays that way only near the top.
+ */
+function prioritizeImages(body: string): string {
+  const html = body.replace(/<link rel="preload" as="image"[^>]*>/g, '')
+  const start = html.indexOf('</h1>') + 1
+  return html.replace(/<img [^>]*>/g, (img, at: number) => {
+    if (img.includes(' loading="lazy"')) return img
+    const eager = img.replace(' loading="eager"', '')
+    const above = html.slice(start, at).replace(/<[^>]*>/g, '')
+    return above.length > ABOVE_THE_FOLD_CHARS
+      ? eager
+          .replace(' fetchPriority="high"', '')
+          .replace('<img', '<img loading="lazy"')
+      : eager
+  })
 }
 
+let compiler: Promise<MdxCompiler> | undefined
+
+const mdxFor = (ctx: BuildContext) =>
+  (compiler ??= createMdxCompiler(
+    ctx.cacheDir,
+    lazyHighlighter([...ctx.posts, ...ctx.notes].map((item) => item.body)),
+  ))
+
+/**
+ * The palette's overlay and input, hidden, for every full document. The
+ * runtime unhides it and focuses the input on the first Cmd/Ctrl+K, so typing
+ * is never swallowed while the island loads.
+ */
+export const renderPalette = (): string =>
+  renderBody(
+    createElement(
+      Island,
+      { name: 'palette', hidden: true },
+      createElement(Palette),
+    ),
+  )
+
 export async function renderAll(ctx: BuildContext): Promise<RenderedPage[]> {
-  takeIslandManifest()
-  allIslands = new Set<string>()
-  const pages = await getPages(ctx)
+  const pages = await getPages(ctx, await mdxFor(ctx))
   const rendered: RenderedPage[] = []
+  takeIslandManifest()
 
   const finish = (
     route: RouteInfo,
     head: PageHead,
-    body: string,
+    markup: string,
   ): RenderedPage => {
-    const islands = takeIslandManifest()
-    for (const name of islands) allIslands.add(name)
-    return { ...route, head, body, islands }
+    const { html, css } = compactCode(prioritizeImages(markup))
+    return {
+      ...route,
+      head,
+      body: html,
+      codeCss: css,
+      islands: takeIslandManifest(),
+    }
   }
 
   for (const page of pages) {
@@ -112,62 +162,29 @@ export async function renderAll(ctx: BuildContext): Promise<RenderedPage[]> {
   return rendered
 }
 
-export interface WrapOptions {
-  /** Base sheet (identical site-wide) and this route's fragments. */
-  css: { base: string; page: string }
-  fonts: Fonts
-  islands: Record<string, string>
-  siteUrl: string
-  /** See `ShellOptions.shellId`; computed by `build.ts` from what it hashes. */
-  shellId: string
-  /** See `ShellOptions.runtimePreload`. Ignored by `wrapPartial`. */
-  runtimePreload?: string[]
-}
+export type WrapOptions = Omit<ShellOptions, 'head' | 'body' | 'embed'>
 
-/**
- * The full document. `runtime` is required and only the full document has one:
- * a partial is adopted by the runtime already running on the page.
- */
-export const wrapPage = (
-  page: RenderedPage,
-  options: WrapOptions & { runtime: string },
-): string =>
+export const wrapPage = (page: RenderedPage, options: WrapOptions): string =>
   renderShell({
+    ...options,
     head: page.head,
     body: page.body,
     embed: page.kind === 'embed',
-    ...options,
   })
 
 /** The soft-navigation variant of the same page; see `renderPartial`. */
-export const wrapPartial = (page: RenderedPage, options: WrapOptions): string =>
-  renderPartial({ head: page.head, body: page.body, ...options })
-
-/**
- * `feeds.ts` renders one feed item at a time and `collectLanguages` scans every
- * post and note body, while `getHighlighter` ignores its argument after the
- * first call. Resolving it once turns 38 scans of the whole corpus into one.
- */
-let feedHighlighter: ReturnType<typeof getHighlighter> | null = null
+export const wrapPartial = (
+  page: RenderedPage,
+  options: Omit<PartialOptions, 'head' | 'body'>,
+): string => renderPartial({ ...options, head: page.head, body: page.body })
 
 /**
  * Renders one post or note body to HTML for the RSS feed, through the same MDX
- * pipeline the pages use. `framework/platform/feeds.ts` takes this as an option and
- * falls back to `marked` without it, which is what leaked JSX components into
- * the feed as raw text.
+ * pipeline the pages use.
  */
 export async function renderFeedHtml(
   ctx: BuildContext,
   post: Post | Note,
 ): Promise<string> {
-  feedHighlighter ??= getHighlighter(
-    collectLanguages([...ctx.posts, ...ctx.notes].map((item) => item.body)),
-  )
-  return renderPostHtml(post.body, {
-    cacheDir: ctx.cacheDir,
-    highlighter: await feedHighlighter,
-    siteUrl: ctx.site.url,
-  })
+  return (await mdxFor(ctx)).renderFeed(post.body, ctx.site.url)
 }
-
-export { highlightCss }

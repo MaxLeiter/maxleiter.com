@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { createRequire } from 'node:module'
 import fs from 'node:fs/promises'
 import path from 'node:path'
@@ -10,9 +11,10 @@ const run = promisify(execFile)
 /**
  * The stylesheet: `buildCss` runs Tailwind over `app/styles/`, which emits
  * every utility the sources so much as name, and the rest of this file cuts
- * that down to what the rendered output uses (`pruneCss`) and splits off what
- * only one page can use (`subtractCss`). `build.ts` holds the output they
- * are measured against.
+ * that down to what the rendered output uses (`pruneCss`), resolves the
+ * variables Tailwind composes utilities through (`foldTailwind`), and splits
+ * what every page carries from what one page adds (`splitCss`). `build.ts`
+ * holds the output they are measured against.
  */
 
 function tailwindBin(root: string): string {
@@ -52,22 +54,57 @@ async function writeTailwindEntry(root: string, cacheDir: string) {
   return entry
 }
 
+/**
+ * Everything Tailwind's output is a function of: the files it scans, and the
+ * lockfile for its own version. Posts are not among them, so publishing one
+ * skips the slowest step in the build.
+ */
+async function inputHash(root: string): Promise<string> {
+  const listings = await Promise.all(
+    ['app', 'framework'].map((dir) =>
+      fs.readdir(path.join(root, dir), {
+        recursive: true,
+        withFileTypes: true,
+      }),
+    ),
+  )
+  const files = listings
+    .flat()
+    .filter((entry) => entry.isFile())
+    .map((entry) => path.join(entry.parentPath, entry.name))
+    .concat(path.join(root, 'pnpm-lock.yaml'))
+    .sort()
+  const hash = createHash('sha256')
+  for (const data of await Promise.all(files.map((f) => fs.readFile(f)))) {
+    hash.update(data).update('\0')
+  }
+  return hash.digest('hex').slice(0, 16)
+}
+
 export async function buildCss(options: {
   root: string
   cacheDir: string
 }): Promise<string> {
   const { root, cacheDir } = options
+  const key = `/*${await inputHash(root)}*/`
+  const cached = path.join(cacheDir, 'tailwind.css')
+  const previous = await fs.readFile(cached, 'utf8').catch(() => '')
+  if (previous.startsWith(key)) return previous.slice(key.length)
+
   const entry = await writeTailwindEntry(root, cacheDir)
-  const output = path.join(cacheDir, 'input-out.css')
-  await run(
+  const { stdout } = await run(
     process.execPath,
-    [tailwindBin(root), '--input', entry, '--output', output, '--minify'],
+    [tailwindBin(root), '--input', entry, '--minify'],
     { cwd: root },
   )
-  return fs.readFile(output, 'utf8')
+  // Renamed into place, so a build running alongside never reads half a file.
+  const scratch = `${cached}.${process.pid}`
+  await fs.writeFile(scratch, key + stdout)
+  await fs.rename(scratch, cached)
+  return stdout
 }
 
-/* ---------------------------------------------- subtracting a sheet -- */
+/* --------------------------------------------------- parsing a sheet -- */
 
 interface CssNode {
   /** Selector or at-rule prelude. Empty for a bare statement. */
@@ -78,39 +115,18 @@ interface CssNode {
 
 /**
  * One declaration or statement plus the headers above it -- e.g.
- * `@layer utilities > @media (min-width:120rem) > .3xl\:p-8 > padding:2rem` --
- * matched by text. Subtracting atoms rather than blocks is what survives a
- * part that differs from the whole inside a block: a grouped selector that
- * lost one member, a `:root` block that lost one variable.
+ * `@layer utilities > @media (min-width:120rem) > .3xl\:p-8 > padding:2rem`.
+ * Splitting a sheet by atom rather than by block is what lets a grouped
+ * selector lose one member, or a `:root` block one variable.
  */
 interface Atom {
-  /** Identity for matching: trail, header and text, NUL-joined. */
-  key: string
   trail: string[]
   /** Selector (for a declaration) or the statement's own text. */
   header: string
   /** The declaration, or null for a statement like `@layer a,b;`. */
   decl: string | null
-}
-
-/**
- * The atoms of `whole` that `part` lacks, in `whole`'s order, so they keep
- * their place in the cascade. `part` is `whole` with rules deleted, which is
- * what `pruneCss` produces.
- */
-export function subtractCss(whole: string, part: string): string {
-  const available = new Map<string, number>()
-  for (const atom of atomize(part)) {
-    available.set(atom.key, (available.get(atom.key) ?? 0) + 1)
-  }
-  return emit(
-    atomize(whole).filter((atom) => {
-      const count = available.get(atom.key) ?? 0
-      if (count === 0) return true
-      available.set(atom.key, count - 1)
-      return false
-    }),
-  )
+  /** The block it came from, so `emit` can put a selector group back. */
+  node: CssNode
 }
 
 function atomize(css: string): Atom[] {
@@ -118,29 +134,17 @@ function atomize(css: string): Atom[] {
   const walk = (nodes: CssNode[], trail: string[]): void => {
     for (const node of nodes) {
       if (node.body === undefined) {
-        atoms.push({
-          key: [...trail, node.header].join('\0'),
-          trail,
-          header: node.header,
-          decl: null,
-        })
+        atoms.push({ trail, header: node.header, decl: null, node })
       } else if (node.body.includes('{')) {
         walk(parseNodes(node.body), [...trail, node.header])
       } else {
-        // Grouped selectors are split apart: a part can keep one member of a
-        // group, and matching whole headers would then subtract the member
-        // it kept. `.a,.b{d}` is exactly `.a{d}.b{d}`.
+        // `.a,.b{d}` is exactly `.a{d}.b{d}`.
         const selectors = node.header.startsWith('@')
           ? [node.header]
           : splitSelectors(node.header)
         for (const selector of selectors) {
           for (const decl of splitDeclarations(node.body)) {
-            atoms.push({
-              key: [...trail, selector, decl].join('\0'),
-              trail,
-              header: selector,
-              decl,
-            })
+            atoms.push({ trail, header: selector, decl, node })
           }
         }
       }
@@ -170,17 +174,21 @@ function emit(atoms: readonly Atom[]): string {
     for (const segment of next.slice(shared)) out += `${segment}{`
     open = next
   }
-  for (const atom of atoms) {
-    if (atom.decl === null) {
-      // A bare statement (`@layer a,b;`) sits directly in its trail.
-      moveTo(atom.trail)
-      out += atom.header
-    } else {
-      moveTo([...atom.trail, atom.header])
-      out += `${atom.decl};`
+  for (const group of Map.groupBy(atoms, (atom) => atom.node).values()) {
+    moveTo(group[0].trail)
+    if (group[0].decl === null) {
+      out += group[0].header
+      continue
+    }
+    const bodies = [...Map.groupBy(group, (atom) => atom.header)].map(
+      ([header, own]) => ({ header, body: own.map((a) => a.decl).join(';') }),
+    )
+    for (const [body, rules] of Map.groupBy(bodies, (rule) => rule.body)) {
+      out += `${rules.map((rule) => rule.header).join(',')}{${body}}`
     }
   }
-  return out + '}'.repeat(open.length)
+  moveTo([])
+  return out
 }
 
 /** Top-level nodes of one (minified) block body or sheet. */
@@ -297,10 +305,16 @@ function splitDeclarations(body: string): string[] {
 
 /* -------------------------------------------------- pruning the sheet -- */
 
-/** What the build's output can use: classes, and custom properties it names. */
+/**
+ * What some part of the output can use. `classes` doubles as the element names
+ * a script might create, since both are string literals there.
+ */
 export interface Used {
   classes: ReadonlySet<string>
+  tags: ReadonlySet<string>
   variables: ReadonlySet<string>
+  /** Classes that can land on one element: an attribute, or a whole script. */
+  lists: readonly ReadonlySet<string>[]
 }
 
 /**
@@ -321,8 +335,13 @@ export function usedNames(sources: {
 }): Used {
   const classes = new Set<string>()
   const variables = new Set<string>()
+  const tags = new Set<string>()
+  const lists = new Map<string, Set<string>>()
   const add = (text: string) => {
-    for (const token of text.split(/[\s"'`]+/)) if (token) classes.add(token)
+    if (lists.has(text)) return
+    const tokens = new Set(text.split(/[\s"'`]+/).filter(Boolean))
+    lists.set(text, tokens)
+    for (const token of tokens) classes.add(token)
   }
   const name = (text: string) => {
     for (const [variable] of text.matchAll(/--[\w-]+/g)) variables.add(variable)
@@ -333,13 +352,25 @@ export function usedNames(sources: {
     )) {
       add(decodeEntities(value))
     }
+    for (const [, tag] of body.matchAll(/<([a-z][a-z0-9]*)/g)) tags.add(tag)
+    // The parser inserts this one whether or not the markup has it.
+    if (tags.has('tr')) tags.add('tbody')
     name(body)
   }
   for (const script of sources.scripts) {
     add(script)
     name(script)
   }
-  return { classes, variables }
+  return { classes, tags, variables, lists: [...lists.values()] }
+}
+
+export function unionUsed(...parts: Used[]): Used {
+  return {
+    classes: new Set(parts.flatMap((part) => [...part.classes])),
+    tags: new Set(parts.flatMap((part) => [...part.tags])),
+    variables: new Set(parts.flatMap((part) => [...part.variables])),
+    lists: parts.flatMap((part) => part.lists),
+  }
 }
 
 /** `\33 xl\:p-8` -> `3xl:p-8`. */
@@ -350,11 +381,17 @@ function unescapeCss(name: string): string {
 }
 
 /**
- * The classes a selector cannot match without. Anything inside parentheses or
- * brackets is skipped: `:not(.a)` matches more when `.a` is absent,
- * `:is(.a,.b)` needs only one of the two, and `[title=".a"]` is no class.
+ * The selector with everything inside parentheses or brackets removed, which
+ * is the part it cannot match without: `:not(.a)` matches more when `.a` is
+ * absent, `:is(.a,.b)` needs only one of the two, and `[title=".a"]` is no
+ * class. The exception is a `:where()` around the whole selector, which is how
+ * Tailwind writes `space-y-*` and `divide-*`.
  */
-function requiredClasses(selector: string): string[] {
+function required(selector: string): string {
+  const inner = /^:where\((.*)\)$/.exec(selector)?.[1]
+  if (inner && splitSelectors(inner).length === 1 && !/^[^(]*\)/.test(inner)) {
+    return required(inner)
+  }
   let outside = ''
   let depth = 0
   for (let i = 0; i < selector.length; i++) {
@@ -366,9 +403,20 @@ function requiredClasses(selector: string): string[] {
     else if (ch === ')' || ch === ']') depth--
     else if (depth === 0) outside += ch
   }
-  return [...outside.matchAll(/\.((?:\\[0-9a-fA-F]{1,6} ?|\\.|[\w-])+)/g)].map(
-    ([, name]) => unescapeCss(name),
+  return outside
+}
+
+const CLASS = /\.((?:\\[0-9a-fA-F]{1,6} ?|\\.|[\w-])+)/g
+
+function requiredClasses(selector: string): string[] {
+  return [...required(selector).matchAll(CLASS)].map(([, name]) =>
+    unescapeCss(name),
   )
+}
+
+function requiredTags(selector: string): string[] {
+  const bare = required(selector).replace(CLASS, '.')
+  return [...bare.matchAll(/(?:^|[\s>+~])([a-z][a-z0-9]*)/g)].map((m) => m[1])
 }
 
 /** Predicates for `filterRules`; an omitted one keeps everything. */
@@ -414,9 +462,7 @@ function filterRules(css: string, keep: Keep): string {
  * output never names.
  *
  * The sheets are pruned together because a variable crosses sheets: the
- * desktop fragment's shadow utilities read `@property` rules that live in the
- * base sheet, and dropping a registration changes the variable's initial
- * value and whether it inherits.
+ * fragments read the theme colours the base sheet declares.
  */
 export function pruneCss(
   sheets: Record<string, string>,
@@ -470,4 +516,242 @@ export function pruneCss(
     if (lost[name].size > 0) dropped[name] = [...lost[name]].sort()
   }
   return { sheets: out, dropped }
+}
+
+/* ------------------------------------------- folding Tailwind's variables -- */
+
+/**
+ * Resolves the `--tw-*` variables no two utilities are composing through.
+ *
+ * Tailwind routes utilities through variables so they can stack:
+ * `.border{border-style:var(--tw-border-style)}` exists for the day an element
+ * also has `.border-dashed`. Each costs an `@property` rule and a second
+ * declaration in a fallback block for browsers without one. A variable nothing
+ * sets always holds its initial value, and one that is only read by the rules
+ * that set it holds what they set, so both can be written in place and
+ * `pruneCss` then drops the scaffolding.
+ *
+ * Anything else is left alone: a rule that sets a variable without reading it
+ * (`leading-*`, `duration-*`) is handing it to another utility. That is why
+ * the sources say `text-sm/relaxed` rather than `text-sm leading-relaxed`;
+ * the latter still works, and costs every page the scaffolding again.
+ */
+export function foldTailwind(css: string, used: Used): string {
+  const initial = new Map<string, string>()
+  const composed = new Set(used.variables)
+  const setBySomeRule = new Set<string>()
+  const readUnset = new Set<string>()
+  const reads = (text: string) =>
+    [...text.matchAll(/var\((--tw-[\w-]+)/g)].map((m) => m[1])
+  const sets = (decls: string[]) =>
+    new Map(
+      decls
+        .map((decl) => /^(--tw-[\w-]+):([^]*)$/.exec(decl))
+        .filter((m) => m !== null)
+        .map((m) => [m[1], m[2]]),
+    )
+
+  rewriteRules(css, (header, decls) => {
+    if (header.startsWith('@property ')) {
+      const value = decls.find((decl) => decl.startsWith('initial-value:'))
+      if (value) initial.set(header.slice(10).trim(), value.slice(14))
+      return decls
+    }
+    const own = sets(decls)
+    const read = new Set(reads(decls.join(';')))
+    for (const name of own.keys()) {
+      setBySomeRule.add(name)
+      if (!read.has(name)) composed.add(name)
+    }
+    for (const name of read) if (!own.has(name)) readUnset.add(name)
+    return decls
+  })
+  for (const name of setBySomeRule) if (readUnset.has(name)) composed.add(name)
+
+  return rewriteRules(css, (_header, decls) => {
+    const own = sets(decls)
+    const resolve = (text: string): string => {
+      const start = text.search(/var\(--tw-/)
+      if (start === -1) return text
+      let end = start + 4
+      for (let depth = 1; depth > 0; end++) {
+        if (text[end] === '(') depth++
+        else if (text[end] === ')') depth--
+      }
+      const call = text.slice(start + 4, end - 1)
+      const comma = call.indexOf(',')
+      const name = comma === -1 ? call : call.slice(0, comma)
+      const fallback = comma === -1 ? undefined : call.slice(comma + 1)
+      const value = composed.has(name)
+        ? undefined
+        : (own.get(name) ?? initial.get(name) ?? fallback)
+      const kept =
+        fallback === undefined
+          ? `var(${name})`
+          : `var(${name},${resolve(fallback)})`
+      return (
+        text.slice(0, start) +
+        (value === undefined ? kept : resolve(value)) +
+        resolve(text.slice(end))
+      )
+    }
+    return decls.map((decl) =>
+      resolve(decl)
+        // What an unused ring or inset shadow resolves to draws nothing.
+        .replace(/^(box-shadow:)(?:0 0 #0000, ?)+/, '$1')
+        // `bg-black/10`, in a notation older than Firefox 113.
+        .replace(/oklab\(0% none none ?\/ ?([\d.]+)\)/, 'rgba(0,0,0,$1)')
+        .replace(/(?:, ?--tw-gradient-\w+)+$/, (names) =>
+          names.split(/, ?/).some((name) => setBySomeRule.has(name))
+            ? names
+            : '',
+        ),
+    )
+  })
+}
+
+/** Every leaf block's declarations, mapped; the fallback layer is skipped. */
+function rewriteRules(
+  css: string,
+  map: (header: string, decls: string[]) => string[],
+): string {
+  let out = ''
+  for (const { header, body } of parseNodes(css)) {
+    if (body === undefined) out += header
+    else if (header === '@layer properties') out += `${header}{${body}}`
+    else if (body.includes('{')) out += `${header}{${rewriteRules(body, map)}}`
+    else out += `${header}{${map(header, splitDeclarations(body)).join(';')}}`
+  }
+  return out
+}
+
+/* ------------------------------------------ base sheet and page sheets -- */
+
+/**
+ * A declaration's property with its side removed, so that two which can write
+ * the same value are equal or one is the other's prefix: `padding-inline` and
+ * `padding-top` are both `padding-`, and `border-` is a prefix of
+ * `border-width-`.
+ */
+function target(decl: string): string {
+  const property = decl.slice(0, decl.indexOf(':'))
+  if (property.startsWith('--')) return `${property}:`
+  return `${property}-`
+    .replace(/^-\w+-/, '')
+    .replace(/^(top|right|bottom|left)-$/, 'inset-')
+    .replace(/^line-height/, 'font-line-height')
+    .replace(/^(row|column)-gap/, 'gap')
+    .replace(/^(align|justify)-/, 'place-')
+    .replace(/(?<=-)(top|right|bottom|left|inline|block|start|end|x|y)-/g, '')
+}
+
+/** As one number: ids, then classes and their peers, then elements. */
+function specificity(selector: string): number {
+  let total = 0
+  let rest = selector.replace(CLASS, () => ((total += 100), ''))
+  // Innermost first. `:where()` counts nothing; `:not()`, `:is()` and `:has()`
+  // count their most specific argument; any other function is a pseudo-class
+  // or pseudo-element whose argument is not a selector.
+  for (let m; (m = /(::?)([\w-]+)\(([^()]*)\)/.exec(rest));) {
+    if (m[2] === 'where') return specificity(dropWhere(selector))
+    total += /^(not|is|has)$/.test(m[2])
+      ? Math.max(...m[3].split(',').map(specificity))
+      : m[1] === ':'
+        ? 100
+        : 1
+    rest = rest.replace(m[0], '')
+  }
+  rest = rest
+    .replace(/\[[^\]]*\]/g, () => ((total += 100), ''))
+    .replace(/::[\w-]+|:(before|after)\b/g, () => ((total += 1), ''))
+    .replace(/:[\w-]+/g, () => ((total += 100), ''))
+    .replace(/#[\w-]+/g, () => ((total += 10_000), ''))
+  return total + (rest.match(/[a-z][a-z0-9]*/g)?.length ?? 0)
+}
+
+function dropWhere(selector: string): string {
+  const start = selector.indexOf(':where(')
+  let end = start + 7
+  for (let depth = 1; depth > 0; end++) {
+    if (selector[end] === '\\') end++
+    else if (selector[end] === '(') depth++
+    else if (selector[end] === ')') depth--
+  }
+  return selector.slice(0, start) + selector.slice(end)
+}
+
+/**
+ * Splits one pruned sheet into the part every document inlines and a function
+ * for what one page adds to it. A rule goes in the base sheet when `shell` has
+ * its classes and elements, and otherwise in the sheet of each page that does.
+ *
+ * A page's sheet lands after the whole base sheet, which would let `p-3` (the
+ * page's) beat `pt-5` (the base's) on an element that has both. So a base atom
+ * that used to follow one of the page's and that only order set apart -- same
+ * layer, same specificity, same box, possibly the same element -- is repeated
+ * behind it.
+ */
+export function splitCss(
+  css: string,
+  shell: Used,
+): {
+  base: string
+  page: (used: Used) => string
+  /** For a document that never swaps: only what it uses, base or not. */
+  alone: (used: Used) => string
+} {
+  const atoms = atomize(css).map((atom) => {
+    // `0%` and `to` are not element selectors.
+    const selector =
+      atom.header.startsWith('@') || atom.trail.at(-1)?.startsWith('@keyframes')
+        ? ''
+        : atom.header
+    const subject = required(selector)
+      .replace(CLASS, '.')
+      .split(/[\s>+~]/)
+    return {
+      ...atom,
+      classes: requiredClasses(selector),
+      tags: requiredTags(selector),
+      subjectTag: requiredTags(subject.at(-1) ?? '')[0],
+      rank: `${atom.trail[0]?.startsWith('@layer') ? atom.trail[0] : ''} ${specificity(selector)}`,
+      target: target(atom.decl ?? ''),
+    }
+  })
+  type Split = (typeof atoms)[number]
+
+  const matches = (atom: Split, used: Used) =>
+    atom.classes.every((name) => used.classes.has(name)) &&
+    atom.tags.every((tag) => used.tags.has(tag) || used.classes.has(tag))
+  const base = new Set(atoms.filter((atom) => matches(atom, shell)))
+
+  return {
+    base: emit([...base]),
+    alone: (used) => emit(atoms.filter((atom) => matches(atom, used))),
+    page(used) {
+      const sameElement = (a: Split, b: Split) =>
+        a.classes.length > 0 && b.classes.length > 0
+          ? used.lists.some(
+              (list) =>
+                a.classes.some((name) => list.has(name)) &&
+                b.classes.some((name) => list.has(name)),
+            )
+          : !a.subjectTag || !b.subjectTag || a.subjectTag === b.subjectTag
+      const competes = (a: Split, b: Split) =>
+        a.rank === b.rank &&
+        (a.target.startsWith(b.target) || b.target.startsWith(a.target)) &&
+        sameElement(a, b)
+      const added: Split[] = []
+      for (const atom of atoms) {
+        if (
+          base.has(atom)
+            ? added.some((earlier) => competes(earlier, atom))
+            : matches(atom, used)
+        ) {
+          added.push(atom)
+        }
+      }
+      return emit(added)
+    },
+  }
 }

@@ -4,8 +4,7 @@ import { buildEntries, toProjectCard } from '../content'
 import { collectImageUrls, loadImageDimensions } from '../content/dimensions'
 import { collectTweetIds, loadTweets } from '../content/tweets'
 import { ogImageUrl } from '../platform/og'
-import { collectLanguages, getHighlighter } from './highlight'
-import { createMdxCompiler } from './mdx'
+import type { MdxCompiler } from './mdx'
 import { createMdxComponents } from '../../app/mdx/static-components'
 import { HomePage } from '../../app/pages/home'
 import {
@@ -67,18 +66,19 @@ function articleHead(article: Article): Head {
   }
 }
 
-export async function getPages(ctx: BuildContext): Promise<PageDef[]> {
+export async function getPages(
+  ctx: BuildContext,
+  mdx: MdxCompiler,
+): Promise<PageDef[]> {
   const bodies = [
     ...ctx.posts.map((post) => post.body),
     ...ctx.notes.map((note) => note.body),
   ]
 
-  const [highlighter, tweets, dimensions] = await Promise.all([
-    getHighlighter(collectLanguages(bodies)),
+  const [tweets, dimensions] = await Promise.all([
     loadTweets(ctx.root, collectTweetIds(bodies)),
     loadImageDimensions(ctx.root, collectImageUrls(bodies)),
   ])
-  const mdx = await createMdxCompiler(ctx.cacheDir, highlighter)
   const components = createMdxComponents({
     root: ctx.root,
     tweets,

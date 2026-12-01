@@ -135,14 +135,14 @@ define(['z80e', 'OpenTI/webui/js/OpenTI/OpenTI'], function(z80e, OpenTI) {
                 if (!self.asic.stopped || self.asic.cpu.interrupt) {
                     self.asic.runloop.tick(self.asic.clock_rate / 20);
                 }
-                setTimeout(tick, 0);
+                asic_tick = setTimeout(tick, 0);
             }, 1000 / 60);
 
             lcd_tick = setTimeout(function tick() {
                 if (update_lcd) {
                     print_lcd(update_lcd);
                 }
-                setTimeout(tick, 1000 / 60);
+                lcd_tick = setTimeout(tick, 1000 / 60);
             }, 1000 / 60);
         }
     }

@@ -8,9 +8,12 @@ import * as esbuild from 'esbuild'
 import { createBuildContext } from '@framework/content/index'
 import {
   buildCss,
+  foldTailwind,
   pruneCss,
-  subtractCss,
+  splitCss,
+  unionUsed,
   usedNames,
+  type Used,
 } from '@framework/assets/css'
 import { buildClient, type ClientResult } from '@framework/assets/client'
 import { prepareFonts } from '@framework/assets/fonts'
@@ -57,6 +60,10 @@ function findRoot(from: string): string {
 // renders tweet timestamps in it, so an unpinned build produced different
 // bytes on Vercel/CI (UTC) than locally (Pacific) -- the gate caught it on
 // CI's first run. Pinned to the timezone the committed snapshot was built in.
+//
+// NODE_ENV=production cannot be set here: React is already loaded, and half a
+// development React throws. The launchers set it, for the same bytes in a
+// third of the render time.
 process.env.TZ = 'America/Los_Angeles'
 
 const ROOT = findRoot(path.dirname(fileURLToPath(import.meta.url)))
@@ -99,26 +106,10 @@ async function step<T>(name: string, fn: () => Promise<T> | T): Promise<T> {
 interface Fragment {
   name: string
   css: string
-  /** `markers` as one alternation, compiled once instead of per page. */
+  /** What a page's body matches when it needs this. */
   test: RegExp
   /** Sorted on before `name`, so a sheet a fragment builds on comes first. */
   order: number
-}
-
-const escapeRe = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-
-function fragment(
-  name: string,
-  css: string,
-  markers: readonly string[],
-  order: number,
-): Fragment {
-  return {
-    name,
-    css,
-    test: new RegExp(markers.map(escapeRe).join('|')),
-    order,
-  }
 }
 
 /**
@@ -222,39 +213,31 @@ const PLAIN_SHEETS = [
     // properties `.react-tweet-theme` defines.
     name: 'react-tweet',
     file: 'app/styles/fragments/react-tweet.css',
-    markers: ['class="react-tweet-theme'],
+    test: /class="react-tweet-theme/,
     order: 0,
   },
   {
     name: 'mdx-diff',
     file: 'app/styles/fragments/mdx-diff.css',
-    markers: ['class="mdx-diff'],
+    test: /class="mdx-diff/,
     order: 1,
   },
   {
     name: 'file-tree',
     file: 'app/components/file-tree/file-tree.css',
-    markers: ['class="tree-'],
-    order: 1,
-  },
-  {
-    // Also the file-tree island's external-file anchors, which is why its
-    // marker has to match a bare `class="link"` as well as `link-underline`.
-    name: 'link',
-    file: 'app/components/link/link.css',
-    markers: ['class="link'],
+    test: /class="tree-/,
     order: 1,
   },
   {
     name: 'mc-inventory',
     file: 'app/components/mc/inventory.css',
-    markers: ['class="mc-'],
+    test: /class="mc-/,
     order: 1,
   },
   {
     name: 'mdx-note',
     file: 'app/mdx/components/mdx-note.css',
-    markers: ['class="mdx-note'],
+    test: /class="mdx-note/,
     order: 1,
   },
   {
@@ -262,7 +245,7 @@ const PLAIN_SHEETS = [
     // island at runtime and in no markup anywhere -- is covered by it.
     name: 'shot-grid',
     file: 'app/mdx/components/shot-grid.css',
-    markers: ['class="shot-'],
+    test: /class="shot-/,
     order: 1,
   },
   {
@@ -271,7 +254,13 @@ const PLAIN_SHEETS = [
     // on the same marker.
     name: 'emoji-search',
     file: 'app/mdx/components/emoji-search.css',
-    markers: ['class="es-'],
+    test: /class="es-/,
+    order: 1,
+  },
+  {
+    name: 'youtube',
+    file: 'app/styles/fragments/youtube.css',
+    test: /class="yt"/,
     order: 1,
   },
 ] as const
@@ -290,27 +279,30 @@ async function readSheet(relative: string): Promise<string> {
 async function copyPublic(ctx: BuildContext): Promise<number> {
   const from = path.join(ctx.root, 'public')
   let count = 0
-  const walk = async (dir: string, rel: string): Promise<void> => {
-    const entries = await fs.readdir(dir, { withFileTypes: true })
-    for (const entry of entries) {
-      // feeds.ts writes the real feed; the copy in public/ is the old build's.
-      if (rel === '' && entry.name === 'feed.xml') continue
-      if (entry.name === '.DS_Store') continue
-      const source = path.join(dir, entry.name)
-      const target = path.join(ctx.staticDir, rel, entry.name)
-      if (entry.isDirectory()) {
-        await fs.mkdir(target, { recursive: true })
-        await walk(source, path.join(rel, entry.name))
-      } else {
+  const walk = async (rel: string): Promise<void> => {
+    await fs.mkdir(path.join(ctx.staticDir, rel), { recursive: true })
+    const entries = await fs.readdir(path.join(from, rel), {
+      withFileTypes: true,
+    })
+    await Promise.all(
+      entries.map(async (entry) => {
+        // feeds.ts writes the real feed; a copy in public/ is an old build's.
+        if (rel === '' && entry.name === 'feed.xml') return
+        if (entry.name === '.DS_Store') return
+        const child = path.join(rel, entry.name)
+        if (entry.isDirectory()) return walk(child)
         // COPYFILE_FICLONE makes this an APFS clone locally, which is what
-        // keeps 11MB of images cheap to re-copy, and a plain copy elsewhere.
-        await fs.copyFile(source, target, fsConstants.COPYFILE_FICLONE)
+        // keeps 14MB of assets cheap to re-copy, and a plain copy elsewhere.
+        await fs.copyFile(
+          path.join(from, child),
+          path.join(ctx.staticDir, child),
+          fsConstants.COPYFILE_FICLONE,
+        )
         count += 1
-      }
-    }
+      }),
+    )
   }
-  await fs.mkdir(ctx.staticDir, { recursive: true })
-  await walk(from, '')
+  await walk('')
 
   // Next served app/favicon.ico by convention; `<link rel="icon">` still points
   // at /favicon.ico, so it has to be copied explicitly.
@@ -455,115 +447,137 @@ async function publish(buildOut: string, finalOut: string): Promise<void> {
   }
 }
 
-/** The island whose rules get a fragment of their own. */
-const DESKTOP = 'desktop'
-const DESKTOP_MARKER = `data-island="${DESKTOP}"`
+/**
+ * Elements about half the articles have. Their rules go in the base sheet,
+ * where a soft navigation never re-sends them; a rarer element's rules ride
+ * with the pages that have one.
+ */
+const COMMON_TAGS = ['h2', 'ul', 'li', 'code', 'img']
 
 /**
- * Every stylesheet a page can carry, pruned against what the build emits.
+ * Every stylesheet a page can carry, cut against what the build emits.
  *
- * Two views of the output. Everything decides which rules exist at all.
- * Everything but the desktop -- the pages without its marker, and the scripts
- * some other entry can load -- decides what the base sheet needs, and the
- * difference is the desktop's fragment. Both views are pruned against the
- * whole build, never one page: the base sheet has to be byte-identical on
- * every page. Minified on both sides of the prune: the pruner reads minified
- * CSS, and the second pass is the syntax check.
+ * The whole output decides which rules exist at all. The base sheet is then
+ * what every article uses, plus the palette and the scripts that run on every
+ * page, because an article is where most visits land. `pageCss` is the rest of
+ * what one page needs: its own utilities and elements, the classes its islands
+ * can add, and its fragments. An embed has no router, so it is never swapped
+ * and gets no base sheet: `pageCss` is everything it uses.
  */
 async function assembleSheets(input: {
   tailwind: string
-  highlight: string
-  bodies: readonly string[]
-  client: ClientResult['outputs']
-  assetDir: string
+  pages: readonly RenderedPage[]
+  palette: string
+  client: ClientResult
+  fonts: readonly Fragment[]
 }): Promise<{
   baseCss: string
   fragments: Fragment[]
+  pageCss: (page: RenderedPage) => { css: string; fragments: string[] }
   pruned: Record<string, string[]>
 }> {
-  const shared = loadedWithout(input.client, `island.${DESKTOP}`)
-  const scripts = await Promise.all(
-    input.client
-      .filter((output) => output.file.endsWith('.js'))
-      .map(async (output) => ({
-        text: await fs.readFile(path.join(input.assetDir, output.file), 'utf8'),
-        shared: shared.has(output.file),
-      })),
-  )
-  // Each source is tokenized once, into the desktop's view or the rest.
-  const desktop = usedNames({
-    bodies: input.bodies.filter((body) => body.includes(DESKTOP_MARKER)),
-    scripts: scripts.filter((s) => !s.shared).map((s) => s.text),
-  })
-  const elsewhere = usedNames({
-    bodies: input.bodies.filter((body) => !body.includes(DESKTOP_MARKER)),
-    scripts: scripts.filter((s) => s.shared).map((s) => s.text),
-  })
-  const everywhere = {
-    classes: new Set([...elsewhere.classes, ...desktop.classes]),
-    variables: new Set([...elsewhere.variables, ...desktop.variables]),
+  const { pages, client } = input
+  const scriptsOf = (entries: string[]) => {
+    const scripts = loadedBy(client.outputs, entries)
+    return { ...usedNames({ bodies: [], scripts }), text: scripts.join('') }
   }
+  const islands = new Map(
+    [...new Set(pages.flatMap((page) => page.islands))].map((name) => [
+      name,
+      scriptsOf([`island.${name}`]),
+    ]),
+  )
+  const root = usedNames({ bodies: ['<html><body>'], scripts: [] })
+  const everyPage = unionUsed(
+    root,
+    usedNames({ bodies: [input.palette], scripts: [client.runtime] }),
+    scriptsOf(['router', 'island.palette']),
+  )
+  const usedBy = new Map(
+    pages.map((page) => [
+      page,
+      unionUsed(
+        page.kind === 'embed' ? root : everyPage,
+        usedNames({ bodies: [page.body], scripts: [] }),
+        ...page.islands.map((name) => islands.get(name) as Used),
+      ),
+    ]),
+  )
 
-  const gated = [
-    ...(await Promise.all(
-      PLAIN_SHEETS.map(async (sheet) => ({
-        ...sheet,
-        css: await readSheet(sheet.file),
-      })),
-    )),
-    // shiki's rules key on the class its transformer puts on every `<pre>`.
-    {
-      name: 'shiki',
-      css: input.highlight,
-      markers: ['class="shiki'],
-      order: 1,
-    },
-  ]
+  const articles = pages
+    .filter((page) => page.kind === 'page' && page.head.ogType === 'article')
+    .map((page) => usedBy.get(page) as Used)
+  const inEvery = (key: 'classes' | 'tags') =>
+    [...articles[0][key]].filter((name) =>
+      articles.every((used) => used[key].has(name)),
+    )
+  const shell: Used = {
+    classes: new Set(inEvery('classes')),
+    tags: new Set([...inEvery('tags'), ...COMMON_TAGS]),
+    variables: new Set(),
+    lists: [],
+  }
+  const everywhere = unionUsed(...usedBy.values())
+
   const raw: Record<string, string> = { base: input.tailwind }
-  for (const sheet of gated) raw[sheet.name] = sheet.css
-
-  const all = pruneCss(await minifyAll(raw), everywhere)
-  const base = pruneCss(all.sheets, elsewhere).sheets.base
-  const output = await minifyAll({
-    ...all.sheets,
-    base,
-    [DESKTOP]: subtractCss(all.sheets.base, base),
-  })
+  await Promise.all(
+    PLAIN_SHEETS.map(async (sheet) => {
+      raw[sheet.name] = await readSheet(sheet.file)
+    }),
+  )
+  // Minified on both sides: the pruner reads minified CSS, and the second pass
+  // works out the arithmetic folding leaves behind and is the syntax check.
+  const first = pruneCss(await minifyAll(raw), everywhere)
+  first.sheets.base = foldTailwind(first.sheets.base, everywhere)
+  const sheets = await minifyAll(pruneCss(first.sheets, everywhere).sheets)
+  const split = splitCss(sheets.base, shell)
 
   const fragments = [
-    ...gated,
-    { name: DESKTOP, markers: [DESKTOP_MARKER], order: 1 },
+    ...PLAIN_SHEETS.map((sheet) => ({ ...sheet, css: sheets[sheet.name] })),
+    ...input.fonts,
   ]
-    // An empty sheet is one the prune emptied: no page needs a tag for it.
-    .filter((sheet) => output[sheet.name])
-    .map((sheet) =>
-      fragment(sheet.name, output[sheet.name], sheet.markers, sheet.order),
-    )
+    // An empty sheet is one the prune emptied: no page needs it.
+    .filter((sheet) => sheet.css)
     .sort((a, b) => a.order - b.order || a.name.localeCompare(b.name))
-  return { baseCss: output.base, fragments, pruned: all.dropped }
+
+  return {
+    baseCss: split.base,
+    fragments,
+    pageCss(page) {
+      // Its islands' source too, for text only they render: the calculator's
+      // arrows need the symbols face and are in no markup.
+      const text =
+        page.body + page.islands.map((name) => islands.get(name)?.text).join('')
+      const gated = fragments.filter((item) => item.test.test(text))
+      return {
+        css:
+          split[page.kind === 'embed' ? 'alone' : 'page'](
+            usedBy.get(page) as Used,
+          ) +
+          gated.map((item) => item.css).join('') +
+          page.codeCss,
+        fragments: gated.map((item) => item.name),
+      }
+    },
+    pruned: first.dropped,
+  }
 }
 
-/**
- * The client files some entry other than `entry` can load, following static
- * and lazy imports. What is left only `entry` ever loads: its own file, and
- * the chunks esbuild split out of it for its own lazy imports, which is where
- * most of the desktop's window chrome lives.
- */
-function loadedWithout(
+/** The source of every client file `entries` can load, statically or lazily. */
+function loadedBy(
   outputs: ClientResult['outputs'],
-  entry: string,
-): Set<string> {
+  entries: string[],
+): string[] {
   const byFile = new Map(outputs.map((output) => [output.file, output]))
-  const seen = new Set<string>()
-  const visit = (file: string): void => {
-    if (seen.has(file)) return
-    seen.add(file)
-    for (const next of byFile.get(file)?.imports ?? []) visit(next)
+  const seen = new Set(
+    outputs.filter((output) => output.entry && entries.includes(output.entry)),
+  )
+  for (const output of seen) {
+    for (const file of output.imports) {
+      seen.add(byFile.get(file) as ClientResult['outputs'][number])
+    }
   }
-  for (const output of outputs) {
-    if (output.entry && output.entry !== entry) visit(output.file)
-  }
-  return seen
+  return [...seen].map((output) => output.text)
 }
 
 async function minifyAll(
@@ -605,149 +619,121 @@ async function main(): Promise<void> {
   ctx.staticDir = path.join(buildOut, 'static')
   await fs.mkdir(ctx.staticDir, { recursive: true })
 
-  const entryFile = await step('server bundle', buildServer)
-  const server = (await import(`${entryFile}?t=${Date.now()}`)) as {
-    renderAll: (ctx: BuildContext) => Promise<RenderedPage[]>
-    wrapPage: (
-      page: RenderedPage,
-      options: WrapOptions & { runtime: string },
-    ) => string
-    wrapPartial: (page: RenderedPage, options: WrapOptions) => string
-    islandManifest: () => string[]
-    highlightCss: () => string
-    renderFeedHtml: (
-      ctx: BuildContext,
-      post: { body: string },
-    ) => Promise<string>
-  }
-
-  // `buildCss` shells out to the Tailwind CLI, so it runs while the main
-  // thread renders. Their two step times overlap.
-  const cssPromise = step('css', () =>
-    buildCss({ root: ROOT, cacheDir: CACHE }),
-  )
-  const pages = await step('render', () => server.renderAll(ctx))
-  const css = await cssPromise
-  const routes = pages.map(toRouteInfo)
-
-  const [client, fonts] = await Promise.all([
-    // Needs `render`: the island manifest is what rendering collects.
-    step('client bundle', () =>
+  // Everything that needs no rendered page starts now and overlaps the render,
+  // which is why the step times do not sum to the total. Gathered into one
+  // promise so a failure in any of them surfaces at the one `await` below.
+  const assets = Promise.all([
+    step('css', () => buildCss({ root: ROOT, cacheDir: CACHE })),
+    step('client bundle', async () =>
       buildClient({
         root: ROOT,
         staticDir: ctx.staticDir,
-        islands: server.islandManifest(),
+        islands: (await fs.readdir(path.join(ROOT, 'app', 'islands')))
+          .filter((file) => file.endsWith('.tsx'))
+          .map((file) => path.basename(file, '.tsx'))
+          .sort(),
       }),
     ),
     step('fonts', () => prepareFonts(ctx)),
+    step('copy public', () => copyPublic(ctx)),
   ])
-  Object.assign(ctx.assets, client.assets)
+  assets.catch(() => undefined)
 
-  const { baseCss, fragments, pruned } = await step('css fragments', () =>
+  const server = await step('server bundle', async () => {
+    const entryFile = await buildServer()
+    return (await import(
+      `${entryFile}?t=${Date.now()}`
+    )) as typeof import('@framework/render/index')
+  })
+  const pages = await step('render', () => server.renderAll(ctx))
+  const palette = server.renderPalette()
+  const routes = pages.map(toRouteInfo)
+  const [css, client, fonts, copied] = await assets
+
+  // Required, not optional: skipping this step would produce a build with no
+  // OG images, no feed, no sitemap and no config.json, and still exit zero, so
+  // a broken deploy would look like a successful one.
+  const platformStep = step('platform', () =>
+    runPlatformSteps(ctx, {
+      fonts,
+      routes,
+      renderPostHtml: (post) => server.renderFeedHtml(ctx, post),
+    }),
+  )
+  platformStep.catch(() => undefined)
+
+  const { baseCss, fragments, pageCss, pruned } = await step('css sheets', () =>
     assembleSheets({
       tailwind: css,
-      highlight: server.highlightCss(),
-      bodies: pages.map((page) => page.body),
-      client: client.outputs,
-      assetDir: path.join(ctx.staticDir, '_assets'),
+      pages,
+      palette,
+      client,
+      fonts: fonts.gated.map((face) => ({ ...face, order: 0 })),
     }),
   )
 
   // Everything a partial does NOT carry, hashed. The router hard-navigates
   // when a fetched document's shell-id differs from the running page's, so a
-  // deploy that changes the runtime, the base sheet or the fonts is never
-  // swapped under the old shell. Content-derived, not a build stamp: a
-  // rebuild with an unchanged shell keeps the id, so soft navigation
-  // survives a content-only deploy.
+  // deploy that changes the shell is never swapped under the old one.
+  // Content-derived, not a build stamp: a rebuild with an unchanged shell
+  // keeps the id, so soft navigation survives a content-only deploy.
   const shellId = createHash('sha256')
-    .update(client.runtime)
-    .update('\0')
-    .update(baseCss)
-    .update('\0')
-    .update(fonts.css)
+    .update(
+      [
+        client.runtime,
+        baseCss,
+        fonts.css,
+        palette,
+        client.islands.palette,
+      ].join('\0'),
+    )
     .digest('hex')
     .slice(0, 12)
 
-  /**
-   * Base sheet plus only the fragments this page references.
-   *
-   * The body string includes each island's `data-props` JSON, and that is
-   * load-bearing rather than incidental: the shot grid's `trigger` class is
-   * passed as a prop and minted at runtime, so it never appears in the
-   * server-rendered markup. Narrowing this to rendered markup would silently
-   * drop the lightbox trigger's rules.
-   */
-  const cssFor = (
-    body: string,
-  ): { css: { base: string; page: string }; used: string[] } => {
-    const used = fragments.filter((item) => item.test.test(body))
-    return {
-      // Kept apart rather than concatenated: the base sheet is byte-identical
-      // on every page, so the shell can emit it as its own `#css-base` tag and
-      // a soft navigation replaces only `#css-page`.
-      css: { base: baseCss, page: used.map((item) => item.css).join('\n') },
-      used: used.map((item) => item.name),
-    }
-  }
-
   const sample = ['/', '/blog/weights', '/notes/fish-directory-colors']
   const sampled = new Map<string, string>()
-  // Counted from what `cssFor` actually selected, rather than by scanning the
-  // finished HTML for a fragment's first bytes: two mechanisms answering one
-  // question disagree the moment fragment assembly changes.
   const fragmentPages = new Map<string, number>()
 
   await step('write html', async () => {
+    const writes: Promise<void>[] = []
     for (const page of pages) {
-      const sheet = cssFor(page.body)
-      for (const name of sheet.used) {
+      const sheet = pageCss(page)
+      for (const name of sheet.fragments) {
         fragmentPages.set(name, (fragmentPages.get(name) ?? 0) + 1)
       }
-      const markup = server.wrapPage(page, {
-        css: sheet.css,
+      const embed = page.kind === 'embed'
+      const options: WrapOptions = {
+        css: { base: embed ? '' : baseCss, page: sheet.css },
         fonts,
         siteUrl: ctx.site.url,
         shellId,
-        runtime: client.runtime,
-        runtimePreload: client.preloads,
-        // Only this page's islands, so a content page does not carry a map
-        // entry for the desktop it will never mount.
-        islands: Object.fromEntries(
-          page.islands
-            .filter((name) => client.islands[name])
-            .map((name) => [name, client.islands[name]]),
-        ),
-      })
+        islands: client.islands,
+        runtime: embed ? client.embedRuntime : client.runtime,
+        router: client.router,
+        palette,
+      }
+      const markup = server.wrapPage(page, options)
       if (sample.includes(page.path)) sampled.set(page.path, markup)
+
       // Aliases are extra filenames for the same body, declared on the route
       // rather than special-cased here: `/404` also has to exist as
       // `404.html`, because Vercel's static builder injects an error-phase
       // route to that name ahead of ours.
-      // The soft-navigation variant: same head and body, none of the shell
-      // the destination already has. Written beside every `index.html`, so
-      // the router can ask for it by convention with no manifest lookup.
-      const partial = server.wrapPartial(page, {
-        css: sheet.css,
-        fonts,
-        siteUrl: ctx.site.url,
-        shellId,
-        islands: Object.fromEntries(
-          page.islands
-            .filter((name) => client.islands[name])
-            .map((name) => [name, client.islands[name]]),
-        ),
-      })
-
       for (const target of [page.path, ...(page.aliases ?? [])]) {
         const file = path.join(ctx.staticDir, staticPathFor(target))
-        await fs.mkdir(path.dirname(file), { recursive: true })
-        await fs.writeFile(file, markup)
-        if (file.endsWith(`${path.sep}index.html`)) {
-          await fs.writeFile(
-            file.replace(/index\.html$/, 'index.partial.html'),
-            partial,
-          )
-        }
+        writes.push(
+          fs.mkdir(path.dirname(file), { recursive: true }).then(async () => {
+            await fs.writeFile(file, markup)
+            // The soft-navigation variant sits beside a page's `index.html`,
+            // so the router can ask for it by convention with no manifest.
+            if (!embed && file.endsWith(`${path.sep}index.html`)) {
+              await fs.writeFile(
+                file.replace(/index\.html$/, 'index.partial.html'),
+                server.wrapPartial(page, options),
+              )
+            }
+          }),
+        )
       }
     }
 
@@ -755,27 +741,16 @@ async function main(): Promise<void> {
     // the dev server and the snapshot harness read this rather than keeping
     // their own transcription of the page registry.
     const manifest: RouteManifest = { routes }
-    await fs.writeFile(
-      path.join(ctx.outDir, 'routes.json'),
-      `${JSON.stringify(manifest, null, 2)}\n`,
+    writes.push(
+      fs.writeFile(
+        path.join(ctx.outDir, 'routes.json'),
+        `${JSON.stringify(manifest, null, 2)}\n`,
+      ),
     )
+    await Promise.all(writes)
   })
 
-  const [copied, platform] = await Promise.all([
-    step('copy public', () => copyPublic(ctx)),
-    // Required, not optional: skipping this step would produce a build with no
-    // OG images, no feed, no sitemap and no config.json, and still exit zero,
-    // so a broken deploy would look like a successful one.
-    step('platform', () =>
-      runPlatformSteps(ctx, {
-        fonts,
-        routes,
-        // Without this the feed falls back to `marked`, which renders JSX
-        // components in post bodies as raw text.
-        renderPostHtml: (post) => server.renderFeedHtml(ctx, post),
-      }),
-    ),
-  ])
+  const platform = await platformStep
 
   await step('publish output', async () => {
     await publish(buildOut, finalOut)
@@ -826,21 +801,21 @@ async function main(): Promise<void> {
       }
     }
 
-    if (client.outputs.length > 0) {
-      console.log('\nclient bytes')
-      for (const output of client.outputs) {
-        const file = path.join(ctx.staticDir, '_assets', output.file)
-        const bytes = await fs.readFile(file)
-        const brotli = zlib.brotliCompressSync(bytes, BROTLI).length
-        console.log(
-          `  ${output.file.padEnd(28)}  ${String(bytes.length).padStart(7)}` +
-            `  ${String(brotli).padStart(6)} br`,
-        )
-      }
+    console.log('\nclient bytes')
+    for (const { file, text } of [
+      { file: 'runtime (inline)', text: client.runtime },
+      { file: 'runtime (embeds)', text: client.embedRuntime },
+      ...client.outputs,
+    ]) {
+      const brotli = zlib.brotliCompressSync(text, BROTLI).length
+      console.log(
+        `  ${file.padEnd(32)}  ${String(Buffer.byteLength(text)).padStart(7)}` +
+          `  ${String(brotli).padStart(6)} br`,
+      )
     }
   })
 
-  console.log('\nsteps  (css overlaps render, platform overlaps copy public)')
+  console.log('\nsteps  (these overlap)')
   console.log(timingTable(performance.now() - started))
 }
 

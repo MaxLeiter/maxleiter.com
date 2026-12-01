@@ -5,7 +5,7 @@ import type { Dispatch, RefObject, SetStateAction } from 'react'
  * The lightbox half of the MDX `<ShotGrid>`.
  *
  * The grid itself is static markup rendered by app/mdx/static-components.tsx:
- * optimized `<img>`s with their four-candidate srcset, and videos with their
+ * optimized `<img>`s with their srcset, and videos with their
  * own controls. This island is a sibling of that grid rather than a wrapper
  * around it, which is the whole trick — hydrating over the grid would mean
  * reproducing the optimizer's markup in the client bundle, and any drift would
@@ -18,8 +18,6 @@ import type { Dispatch, RefObject, SetStateAction } from 'react'
  */
 
 export interface ShotItem {
-  /** The optimized URL used in the grid, for matching only. */
-  src: string
   /** A wider optimizer URL, used inside the lightbox. */
   full: string
   alt: string

@@ -27,7 +27,7 @@ import type { LocalStatus } from '@lib/emoji-search/local'
  * running from the reader's browser.
  *
  * Rendered twice from this file: React renders it at build time inside the
- * `<Island name="emoji-search">` fallback, and preact/compat renders it again
+ * `<Island name="emoji-search">` fallback, and preact renders it again
  * when the island nears the viewport. Nothing in the first render may read the
  * browser -- the local model's status, `matchMedia`, the network -- or the
  * hydrated markup would disagree with the fallback. All of that arrives in
@@ -516,7 +516,7 @@ function LocalGate({
   if (error !== null) {
     return (
       <div className="es-body flex flex-col items-start gap-3">
-        <div className="text-sm leading-relaxed text-[var(--fg)]">
+        <div className="text-sm/relaxed text-[var(--fg)]">
           {`The model didn't load: ${error}`}
         </div>
         <button type="button" className="es-button" onClick={onStart}>
@@ -558,7 +558,7 @@ function LocalGate({
 
   return (
     <div className="es-body flex flex-col items-start justify-center gap-3">
-      <div className="text-xs leading-relaxed text-[var(--gray)]">
+      <div className="text-xs/relaxed text-[var(--gray)]">
         bge-small-en-v1.5 downloads once, then every search runs on-device.
       </div>
       <button type="button" className="es-button" onClick={onStart}>
@@ -582,7 +582,7 @@ const Results = memo(
   }) => {
     if (panel.error !== null) {
       return (
-        <div className="es-body flex items-center text-sm leading-relaxed text-[var(--fg)]">
+        <div className="es-body flex items-center text-sm/relaxed text-[var(--fg)]">
           {panel.error}
         </div>
       )
@@ -590,7 +590,7 @@ const Results = memo(
     const shown = panel.shown
     if (!shown) {
       return (
-        <div className="es-body flex items-center text-xs leading-relaxed text-[var(--gray)]">
+        <div className="es-body flex items-center text-xs/relaxed text-[var(--gray)]">
           {panel.pending ? 'Searching…' : 'Type to search.'}
         </div>
       )

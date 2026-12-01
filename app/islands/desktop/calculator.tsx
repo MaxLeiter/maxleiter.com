@@ -78,6 +78,60 @@ function loadScript(src: string): Promise<void> {
   })
 }
 
+/**
+ * Every module RequireJS is going to ask for. It discovers them four levels
+ * deep, a round trip each; preloading the list makes that one.
+ */
+const OPENTI = 'OpenTI/webui/js/OpenTI'
+const MODULES = [
+  'ide_emu',
+  'z80e',
+  ...[
+    'OpenTI',
+    'Runloop',
+    'wrap',
+    'Core/CPU',
+    'Core/Registers',
+    'Debugger/Debugger',
+    'Debugger/HookInfo',
+    'TI/ASIC',
+    'TI/DeviceType',
+    'TI/MMU',
+    'TI/Hardware/Hardware',
+    'TI/Hardware/Keyboard',
+    'TI/Hardware/T6A04',
+  ].map((name) => `${OPENTI}/${name}`),
+]
+
+function preloadModules(): void {
+  for (const name of MODULES) {
+    const link = document.createElement('link')
+    link.rel = 'preload'
+    link.as = 'script'
+    link.href = `/knightos/${name}.js`
+    document.head.appendChild(link)
+  }
+}
+
+/**
+ * The ROM is 2MB of mostly empty flash and 40KB gzipped, but a CDN does not
+ * compress `application/octet-stream`, so the `.gz` is committed and inflated
+ * here. Regenerate it with `gzip -9k` if the ROM ever changes.
+ */
+async function loadRom(): Promise<ArrayBuffer> {
+  const url = '/knightos/KnightOS-TI84pSE.rom'
+  try {
+    const { body } = await fetch(`${url}.gz`)
+    const inflated = body?.pipeThrough(new DecompressionStream('gzip'))
+    return await new Response(inflated).arrayBuffer()
+  } catch {
+    // Firefox before 113 has no DecompressionStream.
+    const response = await fetch(url)
+    if (!response.ok) throw new Error(`Failed to load ROM: ${response.status}`)
+    return response.arrayBuffer()
+  }
+}
+
 function pressKeyOn(emulator: Emulator | null, keyCode: number): void {
   const keyboard = emulator?.asic?.hardware?.Keyboard
   if (!keyboard) return
@@ -111,7 +165,9 @@ function useKnightOsEmulator(canvasRef: RefObject<HTMLCanvasElement | null>): {
     const boot = async () => {
       try {
         const globals = window as unknown as { require?: RequireJs }
+        const romLoading = loadRom()
         if (!globals.require?.config) {
+          preloadModules()
           // No sleep afterwards: loadScript resolves on the script's own
           // `onload`, so `window.require` is already defined here.
           await loadScript('/knightos/require.min.js')
@@ -129,11 +185,7 @@ function useKnightOsEmulator(canvasRef: RefObject<HTMLCanvasElement | null>): {
           },
         })
 
-        const response = await fetch('/knightos/KnightOS-TI84pSE.rom')
-        if (!response.ok) {
-          throw new Error(`Failed to load ROM: ${response.status}`)
-        }
-        const rom = await response.arrayBuffer()
+        const rom = await romLoading
         if (cancelled) return
 
         requireJs(['ide_emu'], (IdeEmu) => {
@@ -240,7 +292,7 @@ export default function Calculator() {
           <h3 className="font-semibold mb-1 text-[var(--fg)]">
             KnightOS Emulator
           </h3>
-          <p className="text-[var(--gray)] leading-relaxed text-xs">
+          <p className="text-[var(--gray)] text-xs/relaxed">
             Running KnightOS, an open-source OS for TI calculators. Fully
             functional TI-84+ SE emulator in your browser. The first project I
             ever contributed to.
@@ -271,7 +323,7 @@ export default function Calculator() {
             style={{
               width: `${SCREEN_WIDTH}px`,
               height: `${SCREEN_HEIGHT}px`,
-              backgroundImage: 'url(/knightos/skin.png)',
+              backgroundImage: 'url(/knightos/skin.webp)',
               backgroundRepeat: 'no-repeat',
               backgroundSize: 'contain',
               backgroundPosition: 'center',

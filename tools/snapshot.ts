@@ -92,7 +92,11 @@ function prose(html: string): string {
 
 function code(html: string): string {
   const blocks = bodyOf(html).match(/<pre[\s\S]*?<\/pre>/gi) ?? []
-  return blocks.map((block) => collapse(stripTags(block))).join('\n')
+  // Tags removed, not replaced, and whitespace kept: this is the text a reader
+  // would copy, whatever spans the highlighter happened to cut it into.
+  return blocks
+    .map((block) => decodeEntities(block.replace(/<[^>]*>/g, '')))
+    .join('\0')
 }
 
 async function rowFor(route: { path: string }): Promise<RouteRow> {
