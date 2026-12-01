@@ -1,21 +1,7 @@
-'use client'
-
-import { ListCard } from '@components/desktop/list-card'
+import { FileDate, FileRow, PAGE_LIST } from '@components/desktop/rows'
 import type { Note } from '@framework/shared/types'
 
-interface NotesContentProps {
-  notes: Note[]
-  onNoteClick?: (slug: string) => void
-  onNoteHover?: (slug: string) => void
-  onNoteHoverEnd?: () => void
-}
-
-export function NotesContent({
-  notes,
-  onNoteClick,
-  onNoteHover,
-  onNoteHoverEnd,
-}: NotesContentProps) {
+export function NotesContent({ notes }: { notes: Note[] }) {
   return (
     <div className="max-w-3xl">
       <h1
@@ -25,25 +11,15 @@ export function NotesContent({
         notes/
       </h1>
 
-      <ul className="space-y-2">
+      <ul className={PAGE_LIST}>
         {notes.map((note) => (
-          <ListCard
+          <FileRow
             key={note.slug}
             href={`/notes/${note.slug}`}
             title={note.title}
             description={note.description}
-            meta={`${note.date} • ${note.type}`}
-            icon
-            onClick={
-              onNoteClick
-                ? (e) => {
-                    e.preventDefault()
-                    onNoteClick(note.slug)
-                  }
-                : undefined
-            }
-            onMouseEnter={() => onNoteHover?.(note.slug)}
-            onMouseLeave={onNoteHoverEnd}
+            column={<FileDate iso={note.dateISO} />}
+            tag={note.type}
           />
         ))}
       </ul>

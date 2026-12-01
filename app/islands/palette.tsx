@@ -49,10 +49,15 @@ const TYPE_LABELS: Record<PaletteItem['type'], string> = {
   project: 'Project',
 }
 
-const EXTERNAL = { target: '_blank', rel: 'noopener noreferrer' }
+/** Where each kind of result lives, shown the way a path would be. */
+const TYPE_DIRS: Record<PaletteItem['type'], string> = {
+  nav: '~/',
+  blog: 'blog/',
+  note: 'notes/',
+  project: 'projects/',
+}
 
-const SELECTED_BG = 'rgba(255, 255, 255, 0.15)'
-const HOVER_BG = 'rgba(255, 255, 255, 0.08)'
+const EXTERNAL = { target: '_blank', rel: 'noopener noreferrer' }
 
 /**
  * The search index is a module-scoped store, not component state.
@@ -154,14 +159,14 @@ export default function Palette() {
       return
     }
     if (filtered.length === 0) return
-    if (event.key === 'ArrowDown') {
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault()
-      setSelectedIndex((prev) => (prev + 1) % filtered.length)
-      return
-    }
-    if (event.key === 'ArrowUp') {
-      event.preventDefault()
-      setSelectedIndex((prev) => (prev - 1 + filtered.length) % filtered.length)
+      const step = event.key === 'ArrowDown' ? 1 : filtered.length - 1
+      const next = (selectedIndex + step) % filtered.length
+      setSelectedIndex(next)
+      document
+        .getElementById(`palette-option-${next}`)
+        ?.scrollIntoView({ block: 'nearest' })
       return
     }
     if (event.key === 'Enter') {
@@ -245,7 +250,7 @@ export default function Palette() {
           />
         </div>
 
-        <div className="max-h-96 overflow-y-auto px-2 py-2">
+        <div className="max-h-96 overflow-y-auto py-2">
           {!IS_CLIENT ? null : filtered.length === 0 ? (
             <div className="px-4 py-3 text-sm" style={{ color: 'var(--gray)' }}>
               No results found
@@ -263,32 +268,12 @@ export default function Palette() {
                   aria-label={`${TYPE_LABELS[item.type]}: ${item.title}`}
                   tabIndex={-1}
                   onClick={close}
-                  className="block px-4 py-3 rounded transition-colors font-mono"
-                  style={{
-                    backgroundColor:
-                      index === selectedIndex ? SELECTED_BG : 'transparent',
-                    color: 'var(--fg)',
-                  }}
-                  onMouseEnter={(event) => {
-                    if (index !== selectedIndex) {
-                      event.currentTarget.style.backgroundColor = HOVER_BG
-                    }
-                  }}
-                  onMouseLeave={(event) => {
-                    if (index !== selectedIndex) {
-                      event.currentTarget.style.backgroundColor = 'transparent'
-                    }
-                  }}
+                  className="flex items-baseline justify-between gap-4 px-4 py-2 font-mono text-sm text-(--fg) hover:bg-(--lighter-gray) aria-selected:bg-(--fg) aria-selected:text-(--bg)"
                 >
-                  <div
-                    className="text-xs font-mono uppercase mb-1"
-                    style={{ color: 'var(--gray)' }}
-                  >
-                    {TYPE_LABELS[item.type]}
-                  </div>
-                  <div style={{ color: 'var(--fg)', opacity: 0.9 }}>
-                    {item.title}
-                  </div>
+                  {item.title}
+                  <span className="shrink-0 text-xs opacity-70">
+                    {TYPE_DIRS[item.type]}
+                  </span>
                 </a>
               ))}
             </div>

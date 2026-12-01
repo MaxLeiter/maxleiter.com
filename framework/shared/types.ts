@@ -34,6 +34,7 @@ export type Post = Base & {
 }
 
 export type Project = Base & {
+  href: string
   role: string
   years: string[]
   type: 'project'

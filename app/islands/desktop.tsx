@@ -1,7 +1,5 @@
 import type { ComponentType, Dispatch } from 'react'
 import { useEffect, useLayoutEffect, useReducer, useState } from 'react'
-import { flushSync } from 'react-dom'
-import { transitionNameForUrl } from '@framework/shared/transitions'
 import { Window } from './desktop/window'
 import { CONTENT_WINDOWS, DESKTOP_MIN_WIDTH } from './desktop/data'
 
@@ -115,9 +113,7 @@ function useStaticDesktop(dispatch: Dispatch<WindowAction>): string | null {
         return
       }
       const title = link.querySelector('h3')?.textContent ?? ''
-      withTransition(() =>
-        dispatch({ type: 'OPEN_POST', post: { href: link.pathname, title } }),
-      )
+      dispatch({ type: 'OPEN_POST', post: { href: link.pathname, title } })
     })
 
     on('wake', () => dispatch({ type: 'RAISE', id: CALCULATOR }))
@@ -171,38 +167,11 @@ function useCloseFocusedShortcut(
     const onKeyDown = (event: KeyboardEvent) => {
       if (!event.ctrlKey || event.metaKey || event.key !== 'w') return
       event.preventDefault()
-      withTransition(() => dispatch({ type: 'CLOSE_FOCUSED' }))
+      dispatch({ type: 'CLOSE_FOCUSED' })
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [dispatch, hasOpenWindows])
-}
-
-/** Animates a window opening or closing, when the browser and the user allow. */
-function withTransition(update: () => void): void {
-  if (
-    typeof document.startViewTransition !== 'function' ||
-    matchMedia('(prefers-reduced-motion: reduce)').matches
-  ) {
-    update()
-    return
-  }
-  // Only the window frame takes part. Without this the root also gets a
-  // snapshot and a 180ms cross-fade on every open and close, which is wasted
-  // work for a change confined to one window and flickered visibly in Firefox
-  // (the whole page, backdrop blur included, is rasterised and swapped back).
-  // `.vt-local` sets `view-transition-name: none` on the root; see global.css.
-  const root = document.documentElement
-  root.classList.add('vt-local')
-  const transition = document.startViewTransition(() => flushSync(update))
-  // A transition the browser skips -- a background tab, a second transition
-  // starting on top of this one -- rejects these. The window still opens,
-  // because the update callback runs either way, so the rejection is noise.
-  const ignore = () => undefined
-  const done = () => root.classList.remove('vt-local')
-  transition.ready.catch(ignore)
-  transition.finished.then(done, done)
-  transition.updateCallbackDone.catch(ignore)
 }
 
 /**
@@ -266,15 +235,11 @@ export default function Desktop() {
         <Window
           {...frame(POST)}
           title={openPost.title}
-          onClose={() =>
-            withTransition(() => dispatch({ type: 'CLOSE', id: POST }))
-          }
           defaultWidth={800}
           defaultHeight={600}
           defaultX={150}
           defaultY={80}
           maximizeHref={openPost.href}
-          transitionName={transitionNameForUrl(openPost.href) ?? undefined}
         >
           <iframe
             key={openPost.href}

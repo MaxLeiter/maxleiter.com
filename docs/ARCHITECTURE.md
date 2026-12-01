@@ -34,7 +34,6 @@ framework/
     types.ts                the build-side record types
     routing.ts              URL -> file. Redirects, the ?embed rewrite, MIME.
                             One table, read by vercel.ts, dev.ts and the gate
-    transitions.ts          transitionName(kind, slug) and its URL inverse
     html.ts                 decodeEntities, shared by the CSS pruner and the gate
   content/                  everything that reads the repo
     index.ts                posts, notes and projects -> BuildContext
@@ -174,7 +173,7 @@ imported `inline`, so `p-4` is `padding:1rem`, and a `--tw-*` variable is
 replaced by its value wherever no two utilities compose through it: nothing
 sets it, or only the rules that read it do. That empties the `@property` list
 and its fallback layer. `leading-*` and `duration-*` do compose, so the sources
-write `text-sm/relaxed` and `[transition-duration:.2s]`; using them still
+write `text-sm/relaxed` and an arbitrary property; using them still
 works, and brings that variable's scaffolding back to every page.
 
 The base sheet is what **every article** uses, plus the palette and a short
@@ -255,22 +254,14 @@ survives a swap.
   router. For
   `[data-track]`, `data-track` is the event *name* and every other data
   attribute becomes a payload key, camelCased by the dataset API: write
-  `data-section`, not `data-track-section`. `data-vt-name` is excluded from that
-  payload because it is the transition opt-in.
-- View-transition names have a single owner: the router's `navigate`.
-  Elements opt in with `data-vt-name`, it names the one that was clicked, and
-  it stands down when something already holds that name as a live inline
-  style, which is how an open post window wins over the card behind it. Two
-  elements holding one name cancels the transition outright. The name comes
-  from `transitionName(kind, slug)` in `framework/shared/transitions.ts`, never
-  from a string spelled out at a call site.
+  `data-section`, not `data-track-section`.
 
 ## Navigation
 
 Every browser gets the same router. `runtime.ts` lazily imports
 `client/router.ts`, and hands it same-origin clicks; it fetches the
-destination's partial and swaps the document in place under
-`document.startViewTransition`. Keep it a lazy import: a static one would put it
+destination's partial and swaps the document in place, in one
+frame. Keep it a lazy import: a static one would put it
 in the inline runtime on every page. **Never user-agent sniffing** — no
 `navigator.userAgent`, `platform`, `vendor` or brand string appears anywhere in
 `framework/` or `app/`.
@@ -483,6 +474,18 @@ checked with real hashes instead of stated in prose.
 Still-true decisions, newest first. A decision that stops being true should be
 deleted from this list rather than annotated.
 
+**Nothing in the chrome animates.** View transitions held every navigation and
+every window open and close for 250 ms or more after the content was ready,
+with input blocked, on a site dressed as a fast machine. Hover fades went with
+them. Widgets inside posts keep their own motion. The blocked input was also
+swallowing the second half of a double-click, so the router now drops it.
+
+**Writing is a directory listing and projects are a process monitor**
+(`app/components/desktop/rows.tsx`). They were one card with different text.
+Metadata takes a form the motif already has: a date column, `→ host` for a
+link off the site, a bar for the years a project ran, a shortcut arrow on an
+icon. No pills.
+
 **The base sheet is an article's, and every page's remainder is derived from
 the output.** A hand-kept list of the desktop's source files once left out the
 module holding the shared toolbar's classes and shipped every content page a
@@ -528,7 +531,7 @@ Navigation for what the native path cost and the two browser facts it taught.
 **`framework/` is laid out by build stage:** `shared/`, `content/`, `render/`,
 `assets/`, `platform/`, `client/`. The names say when a module runs, so a file's
 folder answers "what depends on this" before you open it. `shared/` carries the
-strongest rule in the repo, stated in a docblock at the top of each of its four
+strongest rule in the repo, stated in a docblock at the top of each of its three
 files: nothing there may import anything but node builtins and React types,
 which is what lets the build, the client bundle and `tools/` all reach it.
 oxlint has no `no-restricted-imports`, so the docblocks are the enforcement.

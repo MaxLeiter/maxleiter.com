@@ -54,13 +54,13 @@ churn you cannot explain, that is the signal, not a formality.
 ## Rules that are easy to break
 
 - **`framework/shared/**` may import nothing but node builtins and React
-  types.** The build, the client bundle and `tools/` all reach those four
+  types.** The build, the client bundle and `tools/` all reach those three
   files. There is no lint rule for it (oxlint has no `no-restricted-imports`);
   each file says so in its docblock.
 - **Nothing the client bundle reaches may import `node:fs` or gray-matter.**
   Anything shared between the build and an island has to be a leaf module, in
   `framework/shared/` or `app/lib/` depending on which side owns the concept.
-  That is why `entryHref`, `POPULAR_SLUGS`, `transitionName` and the window
+  That is why `entryHref`, `POPULAR_SLUGS` and the window
   styles live in one of the two.
 - **`app/` imports the framework as `@framework/*`**, never by relative depth.
   `framework/` stays relative internally. `tools/` stays relative with explicit

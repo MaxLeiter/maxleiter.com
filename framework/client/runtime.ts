@@ -253,13 +253,9 @@ function onClick(event: MouseEvent): void {
   // becomes a payload key, camelCased by the dataset API. So `data-section`
   // arrives as `{section}`, while `data-track-section` would arrive as
   // `{trackSection}`. Name payload attributes after the key you want.
-  //
-  // `data-vt-name` is the one exception: it is the view-transition opt-in, not
-  // analytics data, and post cards carry both attributes.
   const tracked = closest('track')
   if (tracked) {
     const { track, ...data } = tracked.dataset
-    delete data.vtName
     ;(window as { va?: VercelAnalytics }).va?.('event', {
       name: track as string,
       data,
@@ -278,7 +274,7 @@ function onClick(event: MouseEvent): void {
   ) {
     event.preventDefault()
     router.then(
-      (navigate) => navigate(link.href, link),
+      (navigate) => navigate(link.href, true),
       () => (location.href = link.href),
     )
   }

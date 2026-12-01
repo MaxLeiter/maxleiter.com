@@ -8,9 +8,9 @@
       "canonical": "https://maxleiter.com",
       "ogImage": "https://maxleiter.com/opengraph-image.png",
       "noindex": false,
-      "textHash": "f80dc0d2b81183c0",
+      "textHash": "49969c6c8c6407ff",
       "codeHash": "e3b0c44298fc1c14",
-      "partialBytes": 30995
+      "partialBytes": 29161
     },
     {
       "path": "/404",
@@ -21,7 +21,7 @@
       "noindex": true,
       "textHash": "7405372ad9b5578a",
       "codeHash": "e3b0c44298fc1c14",
-      "partialBytes": 1922
+      "partialBytes": 1812
     },
     {
       "path": "/about",
@@ -32,7 +32,7 @@
       "noindex": false,
       "textHash": "3402cd460e001352",
       "codeHash": "e3b0c44298fc1c14",
-      "partialBytes": 4345
+      "partialBytes": 4063
     },
     {
       "path": "/about/embed",
@@ -52,9 +52,9 @@
       "canonical": "https://maxleiter.com/blog",
       "ogImage": "https://maxleiter.com/opengraph-image.png",
       "noindex": false,
-      "textHash": "b47b827380aeb14d",
+      "textHash": "613a13c1acb48bb0",
       "codeHash": "e3b0c44298fc1c14",
-      "partialBytes": 47432
+      "partialBytes": 24111
     },
     {
       "path": "/blog/build-a-blog-with-nextjs-13",
@@ -65,7 +65,7 @@
       "noindex": false,
       "textHash": "28b91e35b8271717",
       "codeHash": "b18f60b9115afcb6",
-      "partialBytes": 70215
+      "partialBytes": 69986
     },
     {
       "path": "/blog/build-a-blog-with-nextjs-13/embed",
@@ -87,7 +87,7 @@
       "noindex": false,
       "textHash": "d162298bccb49c75",
       "codeHash": "e3b0c44298fc1c14",
-      "partialBytes": 15211
+      "partialBytes": 14990
     },
     {
       "path": "/blog/contributing-to-oss/embed",
@@ -109,7 +109,7 @@
       "noindex": false,
       "textHash": "9002c0c766e07509",
       "codeHash": "e3b0c44298fc1c14",
-      "partialBytes": 13001
+      "partialBytes": 12777
     },
     {
       "path": "/blog/easy-site-improvements/embed",
@@ -129,7 +129,7 @@
       "canonical": "https://maxleiter.com/blog",
       "ogImage": "https://maxleiter.com/opengraph-image.png",
       "noindex": true,
-      "textHash": "544b85f9493de3c7",
+      "textHash": "64467159d05adf2d",
       "codeHash": "e3b0c44298fc1c14",
       "partialBytes": 0
     },
@@ -142,7 +142,7 @@
       "noindex": false,
       "textHash": "dcc9ca767a04cf91",
       "codeHash": "e3b0c44298fc1c14",
-      "partialBytes": 38223
+      "partialBytes": 37999
     },
     {
       "path": "/blog/embedding-emoji-search/embed",
@@ -164,7 +164,7 @@
       "noindex": false,
       "textHash": "c48af76b77bcb4ba",
       "codeHash": "e3b0c44298fc1c14",
-      "partialBytes": 13595
+      "partialBytes": 13383
     },
     {
       "path": "/blog/formatting/embed",
@@ -186,7 +186,7 @@
       "noindex": false,
       "textHash": "a9204a1e8a2c8b7d",
       "codeHash": "e3b0c44298fc1c14",
-      "partialBytes": 10609
+      "partialBytes": 10398
     },
     {
       "path": "/blog/framework/embed",
@@ -208,7 +208,7 @@
       "noindex": false,
       "textHash": "c0d38a1646453fc1",
       "codeHash": "e3b0c44298fc1c14",
-      "partialBytes": 7941
+      "partialBytes": 7727
     },
     {
       "path": "/blog/hacker-sites/embed",
@@ -230,7 +230,7 @@
       "noindex": false,
       "textHash": "d31caf2bce14fff6",
       "codeHash": "e3b0c44298fc1c14",
-      "partialBytes": 8960
+      "partialBytes": 8749
     },
     {
       "path": "/blog/HFSViewer/embed",
@@ -252,7 +252,7 @@
       "noindex": false,
       "textHash": "7401362db730bc3a",
       "codeHash": "e3b0c44298fc1c14",
-      "partialBytes": 10307
+      "partialBytes": 10088
     },
     {
       "path": "/blog/introducing-drift/embed",
@@ -274,7 +274,7 @@
       "noindex": false,
       "textHash": "fea790622f07c848",
       "codeHash": "7ce5014fceddca22",
-      "partialBytes": 7419
+      "partialBytes": 7188
     },
     {
       "path": "/blog/mobile-browsers-resizing-font/embed",
@@ -296,7 +296,7 @@
       "noindex": false,
       "textHash": "9ef90bb0710446c9",
       "codeHash": "2d11636469d5a855",
-      "partialBytes": 14351
+      "partialBytes": 14141
     },
     {
       "path": "/blog/MSHW0184/embed",
@@ -318,7 +318,7 @@
       "noindex": false,
       "textHash": "05285b74b1ffd1f5",
       "codeHash": "e3b0c44298fc1c14",
-      "partialBytes": 11598
+      "partialBytes": 11389
     },
     {
       "path": "/blog/nintype/embed",
@@ -340,7 +340,7 @@
       "noindex": false,
       "textHash": "5ddefa18adde1cf7",
       "codeHash": "faa108e4284be28a",
-      "partialBytes": 10736
+      "partialBytes": 10509
     },
     {
       "path": "/blog/node-has-tooling-problems/embed",
@@ -362,7 +362,7 @@
       "noindex": false,
       "textHash": "0afd5a113bffcdf6",
       "codeHash": "7a6f011ae12114b7",
-      "partialBytes": 10515
+      "partialBytes": 10297
     },
     {
       "path": "/blog/pin-dependencies/embed",
@@ -384,7 +384,7 @@
       "noindex": false,
       "textHash": "f1713fa4bc8b261d",
       "codeHash": "e3b0c44298fc1c14",
-      "partialBytes": 14466
+      "partialBytes": 14244
     },
     {
       "path": "/blog/rewrite-your-prompts/embed",
@@ -406,7 +406,7 @@
       "noindex": false,
       "textHash": "750dca822673ad88",
       "codeHash": "d61ac28bdbda50cf",
-      "partialBytes": 33529
+      "partialBytes": 33317
     },
     {
       "path": "/blog/sandcastle/embed",
@@ -428,7 +428,7 @@
       "noindex": false,
       "textHash": "4aef3da5f817da4a",
       "codeHash": "e3b0c44298fc1c14",
-      "partialBytes": 26284
+      "partialBytes": 26065
     },
     {
       "path": "/blog/seeing-the-future/embed",
@@ -450,7 +450,7 @@
       "noindex": false,
       "textHash": "238dfbd22e9d8c64",
       "codeHash": "e3b0c44298fc1c14",
-      "partialBytes": 6315
+      "partialBytes": 6099
     },
     {
       "path": "/blog/ship-every-day/embed",
@@ -472,7 +472,7 @@
       "noindex": false,
       "textHash": "2aedfec9f719ec3a",
       "codeHash": "657a66caefb60f22",
-      "partialBytes": 16701
+      "partialBytes": 16484
     },
     {
       "path": "/blog/sluggified-urls/embed",
@@ -494,7 +494,7 @@
       "noindex": false,
       "textHash": "ef70822ff994c7d5",
       "codeHash": "67487658512958f0",
-      "partialBytes": 38269
+      "partialBytes": 38044
     },
     {
       "path": "/blog/supabase-next-analytics/embed",
@@ -516,7 +516,7 @@
       "noindex": false,
       "textHash": "485df5fc26718184",
       "codeHash": "263770c2da3dc81c",
-      "partialBytes": 18232
+      "partialBytes": 18018
     },
     {
       "path": "/blog/thank-u-next/embed",
@@ -538,7 +538,7 @@
       "noindex": false,
       "textHash": "839a2966c5935b4b",
       "codeHash": "3bb4ef69336c40d0",
-      "partialBytes": 20988
+      "partialBytes": 20765
     },
     {
       "path": "/blog/the-new-maxleiter-com/embed",
@@ -560,7 +560,7 @@
       "noindex": false,
       "textHash": "8f913b7c6bf9c121",
       "codeHash": "e3b0c44298fc1c14",
-      "partialBytes": 33084
+      "partialBytes": 32857
     },
     {
       "path": "/blog/vibecoding-minecraft-mods/embed",
@@ -582,7 +582,7 @@
       "noindex": false,
       "textHash": "875f102b1a7fddf1",
       "codeHash": "e3b0c44298fc1c14",
-      "partialBytes": 7149
+      "partialBytes": 6940
     },
     {
       "path": "/blog/weights/embed",
@@ -604,7 +604,7 @@
       "noindex": false,
       "textHash": "68ab8a143c9e9221",
       "codeHash": "e3b0c44298fc1c14",
-      "partialBytes": 16843
+      "partialBytes": 16638
     },
     {
       "path": "/blog/X11/embed",
@@ -626,7 +626,7 @@
       "noindex": false,
       "textHash": "dec019ffd333d9ba",
       "codeHash": "c11ae4bef27ff29d",
-      "partialBytes": 25261
+      "partialBytes": 25055
     },
     {
       "path": "/blog/xios/embed",
@@ -646,9 +646,9 @@
       "canonical": "https://maxleiter.com/labs",
       "ogImage": "https://maxleiter.com/opengraph-image.png",
       "noindex": false,
-      "textHash": "a455077479116a4d",
+      "textHash": "28effe541d42673d",
       "codeHash": "e3b0c44298fc1c14",
-      "partialBytes": 10504
+      "partialBytes": 6311
     },
     {
       "path": "/labs/embed",
@@ -657,7 +657,7 @@
       "canonical": "https://maxleiter.com/labs",
       "ogImage": "https://maxleiter.com/opengraph-image.png",
       "noindex": true,
-      "textHash": "44038e67a24f5df7",
+      "textHash": "e4a620c1e5d464ce",
       "codeHash": "e3b0c44298fc1c14",
       "partialBytes": 0
     },
@@ -668,9 +668,9 @@
       "canonical": "https://maxleiter.com/notes",
       "ogImage": "https://maxleiter.com/opengraph-image.png",
       "noindex": false,
-      "textHash": "c9d107f6337ef6fb",
+      "textHash": "067039819a2b1274",
       "codeHash": "e3b0c44298fc1c14",
-      "partialBytes": 10028
+      "partialBytes": 6393
     },
     {
       "path": "/notes/embed",
@@ -679,7 +679,7 @@
       "canonical": "https://maxleiter.com/notes",
       "ogImage": "https://maxleiter.com/opengraph-image.png",
       "noindex": true,
-      "textHash": "9d41ef1549e14a3c",
+      "textHash": "691202cd70b811ea",
       "codeHash": "e3b0c44298fc1c14",
       "partialBytes": 0
     },
@@ -692,7 +692,7 @@
       "noindex": false,
       "textHash": "16916af230089f36",
       "codeHash": "0fdd489d7ea02cb5",
-      "partialBytes": 13269
+      "partialBytes": 13051
     },
     {
       "path": "/notes/fish-directory-colors/embed",
@@ -714,7 +714,7 @@
       "noindex": false,
       "textHash": "136da424bbd9d1f5",
       "codeHash": "395bd7ebadf1e8da",
-      "partialBytes": 14927
+      "partialBytes": 14717
     },
     {
       "path": "/notes/gemini-script/embed",
@@ -736,7 +736,7 @@
       "noindex": false,
       "textHash": "8749d3f688cfcc0e",
       "codeHash": "4830c3cb488e855c",
-      "partialBytes": 6608
+      "partialBytes": 6392
     },
     {
       "path": "/notes/git-checkout-script/embed",
@@ -758,7 +758,7 @@
       "noindex": false,
       "textHash": "53126801d705759d",
       "codeHash": "cec5a94bc5d31801",
-      "partialBytes": 7231
+      "partialBytes": 7015
     },
     {
       "path": "/notes/slack-message-fetch/embed",
@@ -780,7 +780,7 @@
       "noindex": false,
       "textHash": "42a091ddbeeb043c",
       "codeHash": "40642000289c17d1",
-      "partialBytes": 8484
+      "partialBytes": 8278
     },
     {
       "path": "/notes/swr-state/embed",
@@ -802,7 +802,7 @@
       "noindex": false,
       "textHash": "353afbc873966946",
       "codeHash": "bbf43458909983a4",
-      "partialBytes": 7212
+      "partialBytes": 6993
     },
     {
       "path": "/notes/updating-jsonb-drizzle/embed",
@@ -824,7 +824,7 @@
       "noindex": false,
       "textHash": "272c27f7d8212294",
       "codeHash": "e3b0c44298fc1c14",
-      "partialBytes": 5604
+      "partialBytes": 5389
     },
     {
       "path": "/notes/vscode-default-dir/embed",
@@ -846,7 +846,7 @@
       "noindex": false,
       "textHash": "90a0dd61808603d1",
       "codeHash": "96d3999670839664",
-      "partialBytes": 7920
+      "partialBytes": 7705
     },
     {
       "path": "/notes/wasm-edge-and-node/embed",
@@ -866,9 +866,9 @@
       "canonical": "https://maxleiter.com/projects",
       "ogImage": "https://maxleiter.com/opengraph-image.png",
       "noindex": false,
-      "textHash": "dbef4a8019adcec7",
+      "textHash": "b2f4e34642133817",
       "codeHash": "e3b0c44298fc1c14",
-      "partialBytes": 17298
+      "partialBytes": 14001
     },
     {
       "path": "/projects/embed",
@@ -877,7 +877,7 @@
       "canonical": "https://maxleiter.com/projects",
       "ogImage": "https://maxleiter.com/opengraph-image.png",
       "noindex": true,
-      "textHash": "6837d1d7e6ecf8f9",
+      "textHash": "217dfa3b49759de3",
       "codeHash": "e3b0c44298fc1c14",
       "partialBytes": 0
     },
@@ -888,9 +888,9 @@
       "canonical": "https://maxleiter.com/talks",
       "ogImage": "https://maxleiter.com/opengraph-image.png",
       "noindex": false,
-      "textHash": "5f65ed122d106fbd",
+      "textHash": "7a47ec189b685723",
       "codeHash": "e3b0c44298fc1c14",
-      "partialBytes": 21097
+      "partialBytes": 13378
     },
     {
       "path": "/talks/embed",
@@ -899,7 +899,7 @@
       "canonical": "https://maxleiter.com/talks",
       "ogImage": "https://maxleiter.com/opengraph-image.png",
       "noindex": true,
-      "textHash": "ed6e109186374be9",
+      "textHash": "3052dfe460a5741e",
       "codeHash": "e3b0c44298fc1c14",
       "partialBytes": 0
     }

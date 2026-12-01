@@ -6,10 +6,9 @@ import { DESKTOP_MIN_WIDTH } from './data'
 /**
  * A draggable, resizable, snappable window.
  *
- * Ported from `app/components/desktop/window.tsx`. Three things changed:
- * `router.push` became `location.assign` (maximize has always been a
- * navigation, not a resize); the window can carry a `view-transition-name` so
- * it pairs with the article it opens into; and dragging is Pointer Events with
+ * Ported from `app/components/desktop/window.tsx`. Two things changed:
+ * `router.push` became a link (maximize has always been a navigation, not a
+ * resize), and dragging is Pointer Events with
  * `setPointerCapture` instead of document-level mouse and touch listener pairs.
  *
  * That last one is why there is no effect in this file. The old version
@@ -41,8 +40,6 @@ export interface WindowProps {
   maximizeHref?: string
   zIndex?: number
   onFocus?: () => void
-  /** Emitted as `view-transition-name` on the window frame. */
-  transitionName?: string
 }
 
 interface Size {
@@ -119,11 +116,10 @@ function getSnappedRect(
  * True when the pointer went down on the title bar itself rather than on one
  * of its controls.
  *
- * Anchors count as controls, not just buttons. Maximize is a real `<a>` so
- * Chrome runs the cross-document view transition for it; while this excluded
- * only `button`, a pointer-down on Maximize started a window drag, the drag
- * took pointer capture, the capture swallowed the click, and Maximize silently
- * did nothing.
+ * Anchors count as controls, not just buttons. Maximize is a real `<a>`; while
+ * this excluded only `button`, a pointer-down on it started a window drag, the
+ * drag took pointer capture, the capture swallowed the click, and Maximize
+ * silently did nothing.
  */
 function isHeaderDrag(target: EventTarget | null): boolean {
   const el = target as HTMLElement | null
@@ -141,7 +137,6 @@ export function Window({
   maximizeHref,
   zIndex = 50,
   onFocus,
-  transitionName,
 }: WindowProps) {
   // Lazy initializers: both read layout, and both are seeds. Computing them in
   // the render body meant two viewport reads on every one of the ~60 renders a
@@ -263,13 +258,7 @@ export function Window({
 
   const toggleFullscreen = () => setIsFullscreen(!isFullscreen)
 
-  /**
-   * Maximize is a navigation, so it renders as a real link rather than a
-   * button calling `location.assign`: Chrome runs the cross-document view
-   * transition (window frame morphing into the article) for link clicks but
-   * skips it for script-initiated navigations. Verified 2026-08-31 against a
-   * two-page control with Chrome 151.
-   */
+  /** Maximize is a navigation, so it is a real link for the router to take. */
   const maximizeTarget = maximizeHref
     ? isFullscreen
       ? '/'
@@ -307,13 +296,11 @@ export function Window({
           width: `${rect.width}px`,
           height: `${rect.height}px`,
         }),
-    ...(transitionName ? { viewTransitionName: transitionName } : null),
   }
 
   // `touch-action: none` only on the two grab handles. On the frame it would
   // also stop a finger scrolling the page the window is showing.
   const headerStyle: CSSProperties = {
-    ...windowStyles.translucentBg,
     touchAction: 'none',
     userSelect: 'none',
   }

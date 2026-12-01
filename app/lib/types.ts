@@ -34,7 +34,9 @@ export interface ProjectCard {
   name: string
   description: string
   link: string
-  tech: string[]
+  start: number
+  /** Absent while the project is still running. */
+  end?: number
 }
 
 /** The minimum an entry needs for `entryHref` to place it. */

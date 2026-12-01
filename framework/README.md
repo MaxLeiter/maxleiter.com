@@ -98,11 +98,11 @@ the MDX file tree, and the screenshot lightbox. They're written as normal React
 and bundled as Preact, so the types and hooks are unchanged. Only the shipped
 bytes are smaller.
 
-## Navigation and transitions
+## Navigation
 
 Every page lazily imports [`client/router.ts`](./client/router.ts), which
-takes same-origin clicks and swaps the document in place, animated with a
-same-document view transition. This kills the loading indicator and the white
+takes same-origin clicks and swaps the document in place, in one frame and with
+no animation. This kills the loading indicator and the white
 flash mobile browsers show between pages. It only touches plain left-clicks on
 same-origin links with no `target`, `download` or `rel="external"`, so cmd-click
 and middle-click still work.

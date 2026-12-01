@@ -71,16 +71,3 @@ export function memo<P extends object>(
     return h(component, props)
   }
 }
-
-/** Renders the updates `fn` makes before returning, for a view transition. */
-export function flushSync(fn: () => void): void {
-  const previous = options.debounceRendering
-  let flush: (() => void) | undefined
-  options.debounceRendering = (render) => (flush = render)
-  try {
-    fn()
-    flush?.()
-  } finally {
-    options.debounceRendering = previous
-  }
-}

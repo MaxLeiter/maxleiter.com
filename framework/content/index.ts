@@ -320,7 +320,7 @@ const PROJECTS: Project[] = [
   {
     title: 'v0',
     description:
-      'I co-created v0.app with with Shu Ding, Jared Palmer, and shadcn while on the AI team at Vercel.',
+      'I co-created v0.app with Shu Ding, Jared Palmer, and shadcn while on the AI team at Vercel.',
     href: 'https://v0.app',
     role: 'Developer',
     years: ['2023', '2026'],
@@ -381,8 +381,11 @@ export function toProjectCard(project: Project): ProjectCard {
     id: projectId(project),
     name: project.title,
     description: project.description,
-    link: project.href || '#',
-    tech: project.years || [],
+    link: project.href,
+    start: earliestYear(project.years),
+    end: project.years.includes('present')
+      ? undefined
+      : latestYear(project.years),
   }
 }
 

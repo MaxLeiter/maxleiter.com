@@ -1,4 +1,4 @@
-import { ListCard } from '@components/desktop/list-card'
+import { FileRow, PAGE_LIST } from '@components/desktop/rows'
 
 export interface Lab {
   id: string
@@ -67,15 +67,13 @@ export function LabsContent() {
         labs/
       </h1>
 
-      <ul className="space-y-2">
+      <ul className={PAGE_LIST}>
         {LABS.map((lab) => (
-          <ListCard
+          <FileRow
             key={lab.id}
             href={lab.url}
             title={lab.name}
             description={lab.description}
-            external
-            icon={false}
           />
         ))}
       </ul>

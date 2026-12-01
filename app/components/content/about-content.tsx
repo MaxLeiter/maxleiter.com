@@ -1,4 +1,4 @@
-const LINK = 'text-[var(--link)] hover:opacity-80 underline transition-opacity'
+const LINK = 'text-[var(--link)] hover:opacity-80 underline'
 
 export function AboutContent() {
   return (
@@ -86,7 +86,7 @@ export function AboutContent() {
               href="https://github.com/maxleiter"
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-2 text-[var(--link)] hover:opacity-80 transition-opacity"
+              className="inline-flex items-center gap-2 text-[var(--link)] hover:opacity-80"
             >
               GitHub
             </a>
@@ -94,7 +94,7 @@ export function AboutContent() {
               href="https://twitter.com/maxleiter"
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-2 text-[var(--link)] hover:opacity-80 transition-opacity"
+              className="inline-flex items-center gap-2 text-[var(--link)] hover:opacity-80"
             >
               Twitter
             </a>
@@ -102,7 +102,7 @@ export function AboutContent() {
               href="https://www.linkedin.com/in/MaxLeiter"
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-2 text-[var(--link)] hover:opacity-80 transition-opacity"
+              className="inline-flex items-center gap-2 text-[var(--link)] hover:opacity-80"
             >
               LinkedIn
             </a>

@@ -31,7 +31,7 @@ overrides the dev server's default of 3000.
 ### Directory structure
 
 - `build.ts`: the whole build
-- `framework/shared/`: types, URL routing rules, view-transition names
+- `framework/shared/`: types, URL routing rules
 - `framework/content/`: posts, notes, projects, committed tweets and image sizes
 - `framework/render/`: the route registry, the HTML shell, MDX, highlighting, islands
 - `framework/assets/`: the Tailwind sheet, the client bundles, the font subsets
