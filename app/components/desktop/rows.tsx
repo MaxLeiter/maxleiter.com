@@ -55,19 +55,16 @@ function Row({
 }
 
 /**
- * A link off the site is written the way `ls -l` writes a symlink. It stays
- * outside the heading: the desktop titles a window with the heading's text.
+ * The host of a link off the site, or else the tag. It stays outside the
+ * heading: the desktop titles a window with the heading's text.
  */
 function Suffix({ href, tag }: { href: string; tag?: string }) {
-  const host = hostOf(href)
-  if (!host && !tag) return null
+  const note = hostOf(href) || tag
+  if (!note) return null
   return (
     <>
       {' '}
-      <span className={`whitespace-nowrap ${SMALL}`}>
-        {host && <span aria-hidden>→ </span>}
-        {host || tag}
-      </span>
+      <span className={`whitespace-nowrap ${SMALL}`}>{note}</span>
     </>
   )
 }

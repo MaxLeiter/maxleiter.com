@@ -8,9 +8,9 @@
       "canonical": "https://maxleiter.com",
       "ogImage": "https://maxleiter.com/opengraph-image.png",
       "noindex": false,
-      "textHash": "8af64a02319e799c",
+      "textHash": "f444e295a746ceef",
       "codeHash": "e3b0c44298fc1c14",
-      "partialBytes": 26967
+      "partialBytes": 26931
     },
     {
       "path": "/404",
@@ -52,9 +52,9 @@
       "canonical": "https://maxleiter.com/blog",
       "ogImage": "https://maxleiter.com/opengraph-image.png",
       "noindex": false,
-      "textHash": "613a13c1acb48bb0",
+      "textHash": "036e3e13b2c79fd4",
       "codeHash": "e3b0c44298fc1c14",
-      "partialBytes": 24791
+      "partialBytes": 24575
     },
     {
       "path": "/blog/build-a-blog-with-nextjs-13",
@@ -129,7 +129,7 @@
       "canonical": "https://maxleiter.com/blog",
       "ogImage": "https://maxleiter.com/opengraph-image.png",
       "noindex": true,
-      "textHash": "64467159d05adf2d",
+      "textHash": "cad2ad601252dd05",
       "codeHash": "e3b0c44298fc1c14",
       "partialBytes": 0
     },
@@ -646,9 +646,9 @@
       "canonical": "https://maxleiter.com/labs",
       "ogImage": "https://maxleiter.com/opengraph-image.png",
       "noindex": false,
-      "textHash": "28effe541d42673d",
+      "textHash": "c0509c90e5530857",
       "codeHash": "e3b0c44298fc1c14",
-      "partialBytes": 6391
+      "partialBytes": 6139
     },
     {
       "path": "/labs/embed",
@@ -657,7 +657,7 @@
       "canonical": "https://maxleiter.com/labs",
       "ogImage": "https://maxleiter.com/opengraph-image.png",
       "noindex": true,
-      "textHash": "e4a620c1e5d464ce",
+      "textHash": "dc3253cefc6163ff",
       "codeHash": "e3b0c44298fc1c14",
       "partialBytes": 0
     },
@@ -866,9 +866,9 @@
       "canonical": "https://maxleiter.com/projects",
       "ogImage": "https://maxleiter.com/opengraph-image.png",
       "noindex": false,
-      "textHash": "b2f4e34642133817",
+      "textHash": "38613d771f6283ab",
       "codeHash": "e3b0c44298fc1c14",
-      "partialBytes": 9540
+      "partialBytes": 9216
     },
     {
       "path": "/projects/embed",
@@ -877,7 +877,7 @@
       "canonical": "https://maxleiter.com/projects",
       "ogImage": "https://maxleiter.com/opengraph-image.png",
       "noindex": true,
-      "textHash": "217dfa3b49759de3",
+      "textHash": "77909471ff51aa95",
       "codeHash": "e3b0c44298fc1c14",
       "partialBytes": 0
     },
@@ -888,9 +888,9 @@
       "canonical": "https://maxleiter.com/talks",
       "ogImage": "https://maxleiter.com/opengraph-image.png",
       "noindex": false,
-      "textHash": "7a47ec189b685723",
+      "textHash": "0fa590dc87aefd3c",
       "codeHash": "e3b0c44298fc1c14",
-      "partialBytes": 13703
+      "partialBytes": 13055
     },
     {
       "path": "/talks/embed",
@@ -899,7 +899,7 @@
       "canonical": "https://maxleiter.com/talks",
       "ogImage": "https://maxleiter.com/opengraph-image.png",
       "noindex": true,
-      "textHash": "3052dfe460a5741e",
+      "textHash": "c443db3ca1408cc0",
       "codeHash": "e3b0c44298fc1c14",
       "partialBytes": 0
     }
