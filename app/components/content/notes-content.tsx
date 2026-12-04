@@ -1,4 +1,4 @@
-import { PAGE_LIST, PostRow } from '@components/desktop/rows'
+import { byYear, Folder, PostRow } from '@components/desktop/rows'
 import type { Note } from '@framework/shared/types'
 
 export function NotesContent({ notes }: { notes: Note[] }) {
@@ -11,11 +11,18 @@ export function NotesContent({ notes }: { notes: Note[] }) {
         notes/
       </h1>
 
-      <ul className={PAGE_LIST}>
-        {notes.map((note) => (
-          <PostRow key={note.slug} post={note} description={note.description} />
-        ))}
-      </ul>
+      {byYear(notes).map(([year, entries]) => (
+        <Folder key={year} name={year}>
+          {entries.map((note) => (
+            <PostRow
+              key={note.slug}
+              post={note}
+              description={note.description}
+              inYear
+            />
+          ))}
+        </Folder>
+      ))}
     </div>
   )
 }

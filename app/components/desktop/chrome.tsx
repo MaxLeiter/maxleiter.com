@@ -13,7 +13,7 @@ import {
   TwitterIcon,
 } from '@components/static/desktop-icons'
 import { POPULAR_SLUGS, type ListEntry, type ProjectCard } from '@lib/types'
-import { PostRow, ProjectList } from '@components/desktop/rows'
+import { byYear, PostRow, ProjectList } from '@components/desktop/rows'
 import { windowStyles } from '@lib/window-styles'
 import { FOLDERS } from '@islands/desktop/data'
 
@@ -153,7 +153,15 @@ function Widget({
   )
 }
 
-function PostGroup({ name, posts }: { name: string; posts: ListEntry[] }) {
+function PostGroup({
+  name,
+  posts,
+  inYear,
+}: {
+  name: string
+  posts: ListEntry[]
+  inYear?: boolean
+}) {
   return (
     <>
       <h3 className="px-4 3xl:px-5 pt-3 3xl:pt-4 pb-1">{name}/</h3>
@@ -162,7 +170,7 @@ function PostGroup({ name, posts }: { name: string; posts: ListEntry[] }) {
           <PostRow
             key={post.slug}
             post={post}
-            heading="h3"
+            inYear={inYear}
             data={
               post.isThirdParty
                 ? undefined
@@ -192,7 +200,9 @@ function WidgetRecentPosts({ posts }: { posts: ListEntry[] }) {
       total={posts.length}
     >
       <PostGroup name="popular" posts={popular} />
-      <PostGroup name="recent" posts={recent} />
+      {byYear(recent).map(([year, entries]) => (
+        <PostGroup key={year} name={year} posts={entries} inYear />
+      ))}
     </Widget>
   )
 }

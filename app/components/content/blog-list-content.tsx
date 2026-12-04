@@ -1,14 +1,5 @@
-import { PAGE_LIST, PostRow } from '@components/desktop/rows'
+import { byYear, Folder, PostRow } from '@components/desktop/rows'
 import { type ListEntry, POPULAR_SLUGS } from '@lib/types'
-
-const renderPost = (post: ListEntry) => (
-  <PostRow
-    key={post.slug}
-    post={post}
-    heading="h3"
-    description={post.excerpt}
-  />
-)
 
 export function BlogListContent({ posts }: { posts: ListEntry[] }) {
   const popularPosts = POPULAR_SLUGS.map((slug) =>
@@ -24,17 +15,24 @@ export function BlogListContent({ posts }: { posts: ListEntry[] }) {
         writing/
       </h1>
 
-      {popularPosts.length > 0 && (
-        <section className="mb-10">
-          <h2 className="text-sm font-mono text-(--gray) mb-2">popular/</h2>
-          <ul className={PAGE_LIST}>{popularPosts.map(renderPost)}</ul>
-        </section>
-      )}
+      <Folder name="popular">
+        {popularPosts.map((post) => (
+          <PostRow key={post.slug} post={post} description={post.excerpt} />
+        ))}
+      </Folder>
 
-      <section>
-        <h2 className="text-sm font-mono text-(--gray) mb-2">all/</h2>
-        <ul className={PAGE_LIST}>{posts.map(renderPost)}</ul>
-      </section>
+      {byYear(posts).map(([year, entries]) => (
+        <Folder key={year} name={year}>
+          {entries.map((post) => (
+            <PostRow
+              key={post.slug}
+              post={post}
+              description={post.excerpt}
+              inYear
+            />
+          ))}
+        </Folder>
+      ))}
     </div>
   )
 }

@@ -483,8 +483,9 @@ and the desktop does the same inside its windows' iframes.
 
 **Writing is files and projects are directories,** as `ls` would colour them
 (`app/components/desktop/rows.tsx`). They were one card with different text.
-Metadata takes a form the motif already has: a date column, the host of a
-link off the site, a shortcut arrow on an icon. No pills, and no charts.
+Metadata takes a form the motif already has: a date column under a folder per
+year, the host of a link off the site, a shortcut arrow on an icon. No pills,
+and no charts.
 
 **The base sheet is an article's, and every page's remainder is derived from
 the output.** A hand-kept list of the desktop's source files once left out the

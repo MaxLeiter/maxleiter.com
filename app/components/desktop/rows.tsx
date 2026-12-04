@@ -96,20 +96,57 @@ export function FileRow({
   )
 }
 
+/** Date-sorted entries split into their year folders, order kept. */
+export function byYear<T extends { dateISO: string }>(
+  entries: T[],
+): [year: string, entries: T[]][] {
+  const years = new Map<string, T[]>()
+  for (const entry of entries) {
+    const year = entry.dateISO.slice(0, 4)
+    years.set(year, [...(years.get(year) ?? []), entry])
+  }
+  return [...years]
+}
+
 export function PostRow({
   post,
+  inYear,
   ...row
-}: Pick<RowProps, 'heading' | 'description' | 'data'> & {
+}: Pick<RowProps, 'description' | 'data'> & {
   post: HrefEntry & { title: string; dateISO: string }
+  /** Under a year folder: the year is blanked, so titles stay in one column. */
+  inYear?: boolean
 }) {
+  const date = post.dateISO.slice(0, 10)
   return (
     <FileRow
       {...row}
       href={entryHref(post)}
       title={post.title}
-      column={<time>{post.dateISO.slice(0, 10)}</time>}
+      heading="h3"
+      column={
+        <time dateTime={date}>
+          {inYear ? date.slice(5).padStart(date.length) : date}
+        </time>
+      }
       tag={post.type === 'post' ? undefined : post.type}
     />
+  )
+}
+
+/** One folder of a list page. */
+export function Folder({
+  name,
+  children,
+}: {
+  name: string
+  children: ReactNode
+}) {
+  return (
+    <section className="mb-8">
+      <h2 className={`font-mono text-sm mb-2 ${DIM}`}>{name}/</h2>
+      <ul className={PAGE_LIST}>{children}</ul>
+    </section>
   )
 }
 
