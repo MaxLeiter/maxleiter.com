@@ -6,7 +6,7 @@ import { Island } from '@framework/render/islands'
 /**
  * The desktop homepage.
  *
- * Every folder and card is a real anchor to its page, so the homepage works
+ * Every folder and row is a real anchor to its page, so the homepage works
  * with JavaScript disabled. The island adds windows on top and has no fallback
  * because a resting desktop has none open. Below the breakpoint nothing opens
  * a window but the calculator, so a phone does not load it until asked.

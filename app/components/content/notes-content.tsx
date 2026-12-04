@@ -1,4 +1,4 @@
-import { FileDate, FileRow, PAGE_LIST } from '@components/desktop/rows'
+import { PAGE_LIST, PostRow } from '@components/desktop/rows'
 import type { Note } from '@framework/shared/types'
 
 export function NotesContent({ notes }: { notes: Note[] }) {
@@ -13,14 +13,7 @@ export function NotesContent({ notes }: { notes: Note[] }) {
 
       <ul className={PAGE_LIST}>
         {notes.map((note) => (
-          <FileRow
-            key={note.slug}
-            href={`/notes/${note.slug}`}
-            title={note.title}
-            description={note.description}
-            column={<FileDate iso={note.dateISO} />}
-            tag={note.type}
-          />
+          <PostRow key={note.slug} post={note} description={note.description} />
         ))}
       </ul>
     </div>

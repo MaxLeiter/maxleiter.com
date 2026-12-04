@@ -1,4 +1,4 @@
-import type { ComponentType, Dispatch } from 'react'
+import type { ComponentType, Dispatch, SyntheticEvent } from 'react'
 import { useEffect, useLayoutEffect, useReducer, useState } from 'react'
 import { Window } from './desktop/window'
 import { CONTENT_WINDOWS, DESKTOP_MIN_WIDTH } from './desktop/data'
@@ -70,7 +70,7 @@ function reducer(state: WindowState, action: WindowAction): WindowState {
 
 const isWide = () => innerWidth >= DESKTOP_MIN_WIDTH
 
-/** The folder or post card under `target`, if it opens a window right now. */
+/** The folder or post row under `target`, if it opens a window right now. */
 function windowLink(target: EventTarget | null): HTMLAnchorElement | null {
   return isWide() && target instanceof Element
     ? target.closest('[data-windows] a[data-track]')
@@ -175,6 +175,18 @@ function useCloseFocusedShortcut(
 }
 
 /**
+ * A window opens under the pointer that double-clicked it open, and the second
+ * click lands in its iframe, where the router's guard cannot see it.
+ */
+function ignoreDoubleClicks(event: SyntheticEvent<HTMLIFrameElement>): void {
+  event.currentTarget.contentDocument?.addEventListener(
+    'click',
+    (click) => click.detail > 1 && click.preventDefault(),
+    true,
+  )
+}
+
+/**
  * The emulator's chunk, fetched when its window first opens. An effect because
  * a dynamic import is an external resource, and the client has no `lazy`.
  */
@@ -247,6 +259,7 @@ export default function Desktop() {
             className="w-full h-full border-0"
             title={openPost.title}
             onLoad={(event) => {
+              ignoreDoubleClicks(event)
               // Unreadable is the browser's own error page; leave it showing.
               const doc = event.currentTarget.contentDocument
               if (!doc) return
@@ -277,6 +290,7 @@ export default function Desktop() {
             src={`${config.route}/embed`}
             className="w-full h-full border-0"
             title={config.title}
+            onLoad={ignoreDoubleClicks}
           />
         </Window>
       ))}

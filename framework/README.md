@@ -127,7 +127,7 @@ Posts are `.mdx` files in `posts/`, notes in `notes/`. Frontmatter has `title`,
 
 That's it. Add a file and you get the route, an embed variant at
 `/blog/<slug>/embed`, an OG image, a feed entry, a sitemap entry, a search index
-entry, and a card on the index page.
+entry, and a row on the index page.
 
 Images and tweets get resolved once and committed to git. Image dimensions go
 in `app/data/image-dimensions.json` ([`content/dimensions.ts`](./content/dimensions.ts)). Tweet

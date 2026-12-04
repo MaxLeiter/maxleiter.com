@@ -268,7 +268,7 @@ export default function Palette() {
                   aria-label={`${TYPE_LABELS[item.type]}: ${item.title}`}
                   tabIndex={-1}
                   onClick={close}
-                  className="flex items-baseline justify-between gap-4 px-4 py-2 font-mono text-sm text-(--fg) hover:bg-(--lighter-gray) aria-selected:bg-(--fg) aria-selected:text-(--bg)"
+                  className="flex items-baseline justify-between gap-4 px-4 py-2 font-mono text-sm hover:bg-(--lighter-gray) aria-selected:bg-(--fg) aria-selected:text-(--bg)"
                 >
                   {item.title}
                   <span className="shrink-0 text-xs opacity-70">

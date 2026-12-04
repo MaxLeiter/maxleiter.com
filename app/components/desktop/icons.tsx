@@ -1,7 +1,3 @@
-// Shared desktop icons. Kept out of desktop-client.tsx so list pages that only
-// need an icon don't pull the whole desktop (windows, widgets, content) into
-// their client bundle.
-
 export function FolderIconDefault({ className }: { className?: string }) {
   return (
     <svg
@@ -50,8 +46,12 @@ export function AliasIcon() {
       viewBox="0 0 14 14"
       className="absolute -left-1.5 -bottom-1.5"
     >
-      <path d="M0 0h14v14H0z" fill="var(--bg)" />
-      <path d="M2 2h10v10H2z" fill="var(--fg)" />
+      <path
+        d="M1 1h12v12H1z"
+        fill="var(--fg)"
+        stroke="var(--bg)"
+        strokeWidth="2"
+      />
       <path d="M4.5 9.5l5-5M5.5 4.5h4v4" fill="none" stroke="var(--bg)" />
     </svg>
   )

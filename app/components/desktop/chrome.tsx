@@ -43,7 +43,7 @@ interface DesktopItem {
 
 function DesktopIcon({ item }: { item: DesktopItem }) {
   const content = (
-    <div className="group flex flex-col items-center gap-2 3xl:gap-3 p-3 3xl:p-4 cursor-pointer text-(--fg)">
+    <div className="group flex flex-col items-center gap-2 3xl:gap-3 p-3 3xl:p-4 cursor-pointer">
       <div className="h-12 3xl:h-16 flex items-center 3xl:scale-125">
         <div className="relative">
           <div className="opacity-80 group-hover:opacity-100">{item.icon}</div>
@@ -133,7 +133,7 @@ function Widget({
 }) {
   return (
     <section className="border border-(--border-color) rounded-lg overflow-hidden font-mono text-xs 3xl:text-sm text-(--gray)">
-      <h2 className="px-4 3xl:px-5 py-2 3xl:py-3 border-b border-(--border-color) bg-(--lightest-gray) text-(--fg)">
+      <h2 className="px-4 3xl:px-5 py-2 3xl:py-3 border-b border-(--border-color) bg-[var(--lightest-gray)] text-(--fg)">
         {title}/
       </h2>
       {children}
@@ -175,20 +175,14 @@ function PostGroup({ name, posts }: { name: string; posts: ListEntry[] }) {
   )
 }
 
-function WidgetRecentPosts({
-  posts,
-  recentLimit = 6,
-}: {
-  posts: ListEntry[]
-  recentLimit?: number
-}) {
+function WidgetRecentPosts({ posts }: { posts: ListEntry[] }) {
   const popular = POPULAR_SLUGS.map((slug) =>
     posts.find((post) => post.slug === slug && !post.isThirdParty),
   ).filter((post): post is ListEntry => post !== undefined)
 
   const recent = posts
     .filter((post) => !POPULAR_SLUGS.includes(post.slug) || post.isThirdParty)
-    .slice(0, recentLimit)
+    .slice(0, 6)
 
   return (
     <Widget
@@ -203,23 +197,16 @@ function WidgetRecentPosts({
   )
 }
 
-function WidgetTopProjects({
-  projects,
-  limit = 6,
-}: {
-  projects: ProjectCard[]
-  limit?: number
-}) {
+function WidgetTopProjects({ projects }: { projects: ProjectCard[] }) {
+  const top = projects.slice(0, 6)
   return (
     <Widget
       title="projects"
       section="projects"
-      shown={Math.min(limit, projects.length)}
+      shown={top.length}
       total={projects.length}
     >
-      <div className="pt-1">
-        <ProjectList projects={projects.slice(0, limit)} widget />
-      </div>
+      <ProjectList projects={top} widget />
     </Widget>
   )
 }

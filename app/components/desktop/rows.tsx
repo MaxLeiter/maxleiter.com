@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { entryHref, type ListEntry, type ProjectCard } from '@lib/types'
+import { entryHref, type HrefEntry, type ProjectCard } from '@lib/types'
 
 /**
  * The two kinds of list, told apart the way `ls` does it. Things to read are
@@ -15,11 +15,14 @@ interface RowProps {
   description?: string
   /** `data-track` and its payload; see the runtime's click listener. */
   data?: Record<`data-${string}`, string>
+  /** The fixed-width first column: a date, a running time. */
+  column?: ReactNode
+  tag?: string
 }
 
 const ROW =
   'px-4 3xl:px-5 font-mono text-sm 3xl:text-base hover:bg-(--lighter-gray)'
-const DIM = 'text-(--gray)'
+const DIM = 'text-[var(--gray)]'
 const SMALL = `text-xs 3xl:text-sm ${DIM}`
 
 /** For a page's list: the hover bar bleeds out so the text lines up with `h1`. */
@@ -70,48 +73,45 @@ function Suffix({ href, tag }: { href: string; tag?: string }) {
 }
 
 export function FileRow({
-  column,
+  href,
+  title,
   heading: Heading = 'h2',
-  ...row
-}: RowProps & {
-  /** The fixed-width first column: a date, a running time. */
-  column?: ReactNode
-  tag?: string
-}) {
+  description,
+  data,
+  column,
+  tag,
+}: RowProps) {
   return (
     <Row
-      {...row}
+      href={href}
+      data={data}
       className="flex items-baseline gap-4 py-2.5 md:py-1.5 3xl:py-2"
     >
       {column && (
         <span className={`shrink-0 whitespace-pre ${SMALL}`}>{column}</span>
       )}
       <div className="min-w-0">
-        <Heading className="inline text-(--fg)">{row.title}</Heading>
-        <Suffix {...row} />
-        {row.description && (
-          <p className={`font-sans ${DIM}`}>{row.description}</p>
-        )}
+        <Heading className="inline text-[var(--fg)]">{title}</Heading>
+        <Suffix href={href} tag={tag} />
+        {description && <p className={`font-sans ${DIM}`}>{description}</p>}
       </div>
     </Row>
   )
 }
 
-export function FileDate({ iso }: { iso: string }) {
-  return <time>{iso.slice(0, 10)}</time>
-}
-
 export function PostRow({
   post,
   ...row
-}: { post: ListEntry } & Omit<RowProps, 'href' | 'title'>) {
+}: Pick<RowProps, 'heading' | 'description' | 'data'> & {
+  post: HrefEntry & { title: string; dateISO: string }
+}) {
   return (
     <FileRow
       {...row}
       href={entryHref(post)}
       title={post.title}
-      column={<FileDate iso={post.dateISO} />}
-      tag={post.type === 'note' ? 'note' : undefined}
+      column={<time>{post.dateISO.slice(0, 10)}</time>}
+      tag={post.type === 'post' ? undefined : post.type}
     />
   )
 }
@@ -121,12 +121,12 @@ export function ProjectList({
   widget,
 }: {
   projects: ProjectCard[]
-  /** On the desktop, which is too narrow for the host beside the years. */
+  /** The desktop's: smaller, tracked, and too narrow for the host. */
   widget?: boolean
 }) {
   const Heading = widget ? 'h3' : 'h2'
   return (
-    <ul>
+    <ul className={widget ? 'pt-1' : PAGE_LIST}>
       {projects.map(({ id, name, link, description, years }) => (
         <Row
           key={id}
@@ -140,7 +140,7 @@ export function ProjectList({
         >
           <div className="flex items-baseline justify-between gap-4 mb-0.5">
             <div>
-              <Heading className="inline font-semibold text-(--link)">
+              <Heading className="inline font-semibold text-[var(--link)]">
                 {name}
               </Heading>
               {!widget && <Suffix href={link} />}

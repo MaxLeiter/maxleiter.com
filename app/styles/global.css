@@ -179,9 +179,6 @@
   --inline-radius: 5px;
   --header-height: 48px;
 
-  /* Transitions */
-  --transition: 0.1s ease-in-out;
-
   /* Dark Mode Colors */
   color-scheme: dark;
   --bg: #000000;

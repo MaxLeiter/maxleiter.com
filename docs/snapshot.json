@@ -10,7 +10,7 @@
       "noindex": false,
       "textHash": "8af64a02319e799c",
       "codeHash": "e3b0c44298fc1c14",
-      "partialBytes": 27000
+      "partialBytes": 26967
     },
     {
       "path": "/404",
@@ -54,7 +54,7 @@
       "noindex": false,
       "textHash": "613a13c1acb48bb0",
       "codeHash": "e3b0c44298fc1c14",
-      "partialBytes": 24111
+      "partialBytes": 24791
     },
     {
       "path": "/blog/build-a-blog-with-nextjs-13",
@@ -65,7 +65,7 @@
       "noindex": false,
       "textHash": "28b91e35b8271717",
       "codeHash": "b18f60b9115afcb6",
-      "partialBytes": 69986
+      "partialBytes": 69984
     },
     {
       "path": "/blog/build-a-blog-with-nextjs-13/embed",
@@ -142,7 +142,7 @@
       "noindex": false,
       "textHash": "dcc9ca767a04cf91",
       "codeHash": "e3b0c44298fc1c14",
-      "partialBytes": 37999
+      "partialBytes": 37995
     },
     {
       "path": "/blog/embedding-emoji-search/embed",
@@ -164,7 +164,7 @@
       "noindex": false,
       "textHash": "c48af76b77bcb4ba",
       "codeHash": "e3b0c44298fc1c14",
-      "partialBytes": 13383
+      "partialBytes": 13362
     },
     {
       "path": "/blog/formatting/embed",
@@ -230,7 +230,7 @@
       "noindex": false,
       "textHash": "d31caf2bce14fff6",
       "codeHash": "e3b0c44298fc1c14",
-      "partialBytes": 8749
+      "partialBytes": 8715
     },
     {
       "path": "/blog/HFSViewer/embed",
@@ -406,7 +406,7 @@
       "noindex": false,
       "textHash": "750dca822673ad88",
       "codeHash": "d61ac28bdbda50cf",
-      "partialBytes": 33317
+      "partialBytes": 33296
     },
     {
       "path": "/blog/sandcastle/embed",
@@ -450,7 +450,7 @@
       "noindex": false,
       "textHash": "238dfbd22e9d8c64",
       "codeHash": "e3b0c44298fc1c14",
-      "partialBytes": 6099
+      "partialBytes": 6097
     },
     {
       "path": "/blog/ship-every-day/embed",
@@ -538,7 +538,7 @@
       "noindex": false,
       "textHash": "839a2966c5935b4b",
       "codeHash": "3bb4ef69336c40d0",
-      "partialBytes": 20765
+      "partialBytes": 20744
     },
     {
       "path": "/blog/the-new-maxleiter-com/embed",
@@ -626,7 +626,7 @@
       "noindex": false,
       "textHash": "dec019ffd333d9ba",
       "codeHash": "c11ae4bef27ff29d",
-      "partialBytes": 25055
+      "partialBytes": 25051
     },
     {
       "path": "/blog/xios/embed",
@@ -648,7 +648,7 @@
       "noindex": false,
       "textHash": "28effe541d42673d",
       "codeHash": "e3b0c44298fc1c14",
-      "partialBytes": 6311
+      "partialBytes": 6391
     },
     {
       "path": "/labs/embed",
@@ -670,7 +670,7 @@
       "noindex": false,
       "textHash": "067039819a2b1274",
       "codeHash": "e3b0c44298fc1c14",
-      "partialBytes": 6393
+      "partialBytes": 6498
     },
     {
       "path": "/notes/embed",
@@ -714,7 +714,7 @@
       "noindex": false,
       "textHash": "136da424bbd9d1f5",
       "codeHash": "395bd7ebadf1e8da",
-      "partialBytes": 14717
+      "partialBytes": 14696
     },
     {
       "path": "/notes/gemini-script/embed",
@@ -868,7 +868,7 @@
       "noindex": false,
       "textHash": "b2f4e34642133817",
       "codeHash": "e3b0c44298fc1c14",
-      "partialBytes": 9411
+      "partialBytes": 9540
     },
     {
       "path": "/projects/embed",
@@ -890,7 +890,7 @@
       "noindex": false,
       "textHash": "7a47ec189b685723",
       "codeHash": "e3b0c44298fc1c14",
-      "partialBytes": 13378
+      "partialBytes": 13703
     },
     {
       "path": "/talks/embed",

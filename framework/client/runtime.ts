@@ -274,7 +274,7 @@ function onClick(event: MouseEvent): void {
   ) {
     event.preventDefault()
     router.then(
-      (navigate) => navigate(link.href, true),
+      (navigate) => navigate(link.href),
       () => (location.href = link.href),
     )
   }

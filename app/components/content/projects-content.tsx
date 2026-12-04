@@ -1,4 +1,4 @@
-import { PAGE_LIST, ProjectList } from '@components/desktop/rows'
+import { ProjectList } from '@components/desktop/rows'
 import type { ProjectCard } from '@lib/types'
 
 interface ProjectsContentProps {
@@ -15,9 +15,7 @@ export function ProjectsContent({ projects }: ProjectsContentProps) {
         projects/
       </h1>
 
-      <div className={PAGE_LIST}>
-        <ProjectList projects={projects} />
-      </div>
+      <ProjectList projects={projects} />
     </div>
   )
 }

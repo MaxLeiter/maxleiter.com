@@ -6,18 +6,10 @@ import { DESKTOP_MIN_WIDTH } from './data'
 /**
  * A draggable, resizable, snappable window.
  *
- * Ported from `app/components/desktop/window.tsx`. Two things changed:
- * `router.push` became a link (maximize has always been a navigation, not a
- * resize), and dragging is Pointer Events with
- * `setPointerCapture` instead of document-level mouse and touch listener pairs.
- *
- * That last one is why there is no effect in this file. The old version
- * registered `mousemove`/`mouseup`/`touchmove`/`touchend` on `document` from an
- * effect keyed on `[isDragging, isResizing]`, which meant the listeners could
- * not see fresh `position`, `size` or `dragOffset` and had to read them out of
- * a ref rewritten during every render. Pointer capture routes every move and
- * the release back to the element the gesture started on, so the handlers are
- * ordinary React props that close over the current render's values.
+ * Dragging is Pointer Events with `setPointerCapture`, which is why there is no
+ * effect in this file: capture routes every move and the release back to the
+ * element the gesture started on, so the handlers are ordinary props that
+ * close over the current render's values.
  */
 
 type SnapDirection = 'left' | 'right' | 'top' | 'bottom' | null
@@ -27,6 +19,12 @@ const SNAP_DISTANCE = 20
 const MENUBAR_HEIGHT = 40
 const MIN_WIDTH = 300
 const MIN_HEIGHT = 200
+
+/**
+ * Only on the two grab handles. On the frame it would also stop a finger
+ * scrolling the page the window is showing.
+ */
+const GRAB: CSSProperties = { touchAction: 'none' }
 
 export interface WindowProps {
   title: string
@@ -280,8 +278,7 @@ export function Window({
   const titleId = `window-title-${title.replace(/\s+/g, '-')}`
 
   const frameStyle: CSSProperties = {
-    backdropFilter: 'blur(12px)',
-    backgroundColor: 'var(--bg-window-alpha)',
+    ...windowStyles.translucentBg,
     zIndex,
     ...(isFullscreen
       ? {
@@ -296,13 +293,6 @@ export function Window({
           width: `${rect.width}px`,
           height: `${rect.height}px`,
         }),
-  }
-
-  // `touch-action: none` only on the two grab handles. On the frame it would
-  // also stop a finger scrolling the page the window is showing.
-  const headerStyle: CSSProperties = {
-    touchAction: 'none',
-    userSelect: 'none',
   }
 
   return (
@@ -324,10 +314,7 @@ export function Window({
         aria-labelledby={titleId}
         aria-modal="false"
       >
-        <header
-          className={getHeaderClassName(isFullscreen)}
-          style={headerStyle}
-        >
+        <header className={getHeaderClassName(isFullscreen)} style={GRAB}>
           <h3 id={titleId} className={windowStyles.title}>
             {title}
           </h3>
@@ -368,7 +355,7 @@ export function Window({
         {!isFullscreen && (
           <div
             className="absolute bottom-0 right-0 w-4 h-4 cursor-se-resize"
-            style={{ touchAction: 'none' }}
+            style={GRAB}
             onPointerDown={startResize}
             aria-label="Resize window"
             role="slider"

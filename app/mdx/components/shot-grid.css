@@ -64,7 +64,7 @@
 }
 
 .shot-trigger img {
-  transition: opacity var(--transition);
+  transition: opacity 0.1s ease-in-out;
 }
 
 .shot-trigger:hover img {
@@ -180,7 +180,7 @@
   background: rgb(0 0 0 / 0.45);
   color: #fff;
   cursor: pointer;
-  transition: background-color var(--transition);
+  transition: background-color 0.1s ease-in-out;
 }
 
 .shot-control:hover {

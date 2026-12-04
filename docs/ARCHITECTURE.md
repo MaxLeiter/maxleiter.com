@@ -173,7 +173,7 @@ imported `inline`, so `p-4` is `padding:1rem`, and a `--tw-*` variable is
 replaced by its value wherever no two utilities compose through it: nothing
 sets it, or only the rules that read it do. That empties the `@property` list
 and its fallback layer. `leading-*` and `duration-*` do compose, so the sources
-write `text-sm/relaxed` and an arbitrary property; using them still
+write `text-sm/relaxed` and arbitrary properties; using them still
 works, and brings that variable's scaffolding back to every page.
 
 The base sheet is what **every article** uses, plus the palette and a short
@@ -245,7 +245,7 @@ survives a swap.
   island wrapping that grid would have to reproduce the image optimizer's
   `<img>` markup exactly or preact would destroy it on hydration. The desktop
   is the same shape: it renders only windows, and listens for clicks on the
-  static icons and cards inside `[data-windows]`.
+  static icons and rows inside `[data-windows]`.
 - Islands take class names as literals from their own pre-scoped stylesheet, not
   as props. They used to be passed through `data-props` because the client
   bundle had no CSS-module plugin and would have minted different hashes.
@@ -478,7 +478,8 @@ deleted from this list rather than annotated.
 every window open and close for 250 ms or more after the content was ready,
 with input blocked, on a site dressed as a fast machine. Hover fades went with
 them. Widgets inside posts keep their own motion. The blocked input was also
-swallowing the second half of a double-click, so the router now drops it.
+swallowing the second half of a double-click, so the router now drops it,
+and the desktop does the same inside its windows' iframes.
 
 **Writing is files and projects are directories,** as `ls` would colour them
 (`app/components/desktop/rows.tsx`). They were one card with different text.

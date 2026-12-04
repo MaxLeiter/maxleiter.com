@@ -13,7 +13,7 @@ export type WindowId =
   | 'notes'
 
 /**
- * Below this width the desktop is not a desktop: folder icons and post cards
+ * Below this width the desktop is not a desktop: folder icons and post rows
  * are plain navigations, and only the calculator opens a window. The router
  * restates the number, to skip prefetching links that open windows above it.
  */

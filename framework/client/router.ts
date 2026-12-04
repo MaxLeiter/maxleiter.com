@@ -60,7 +60,7 @@ function request(path: string, priority?: RequestPriority) {
 /**
  * Whether fetching `link` ahead of its click could pay off. Not for Data
  * Saver or 2g readers, not for the page already on screen, and not for the
- * desktop's icons and cards, which open an `/embed` in a window instead of
+ * desktop's icons and rows, which open an `/embed` in a window instead of
  * navigating once the screen is wide enough to have windows.
  */
 function worthPrefetching(link: HTMLAnchorElement): boolean {
@@ -190,7 +190,7 @@ export function install(
   routable: Routable,
   teardown: () => void,
   setup: () => void,
-): (url: string, push: true) => Promise<void> {
+): (url: string) => Promise<void> {
   // Only where there is no hover. A mouse announces its target a good deal
   // more than a round trip ahead, so fetching every visible link buys nothing.
   const observeLinks = () => {
@@ -208,7 +208,7 @@ export function install(
   let navSeq = 0
 
   /** `push` is a link click; a history replay is already at its URL. */
-  async function navigate(url: string, push?: true): Promise<void> {
+  async function navigate(url: string, push?: boolean): Promise<void> {
     const seq = ++navSeq
     const path = new URL(url).pathname
     const html = await request(path)
@@ -263,18 +263,21 @@ export function install(
   // the two restorations fight as a visible double-jump.
   history.scrollRestoration = 'manual'
 
+  let first: Element | undefined
   addEventListener(
     'click',
     (event) => {
-      const link = (event.target as Element).closest?.('a')
-      if (link?.href && event.detail > 1) {
-        // The second half of a double-click. The first half has already put
-        // something else under the pointer: a new page, or what a window hid.
+      const target = event.target as Element
+      const link = target.closest?.('a')
+      if (event.detail < 2) {
+        first = target
+        // A native `#fragment` jump leaves this history entry too.
+        if (link?.hash) saveScroll()
+      } else if (link?.href || !first?.isConnected) {
+        // The second half of a double-click whose first half put something
+        // else under the pointer: a new page, or what a closed window hid.
         event.preventDefault()
         event.stopPropagation()
-      } else if (link?.hash) {
-        // A native `#fragment` jump leaves this history entry too.
-        saveScroll()
       }
     },
     true,
@@ -310,5 +313,5 @@ export function install(
   if (document.readyState === 'complete') observeLinks()
   else addEventListener('load', observeLinks)
 
-  return navigate
+  return (url) => navigate(url, true)
 }
