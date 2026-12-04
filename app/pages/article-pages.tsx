@@ -1,14 +1,11 @@
-import type { CSSProperties, ReactNode } from 'react'
-import { transitionName } from '@framework/shared/transitions'
+import type { ReactNode } from 'react'
 import { PageShell } from './shell'
 
 /**
  * Post and note pages.
  *
  * `PostBody` is gone: MDX is compiled once at build and the resulting element
- * is passed in as `content`. The article carries the view-transition name that
- * React's `<ViewTransition>` used to apply, so a card on `/blog` can still morph
- * into the article across a cross-document navigation.
+ * is passed in as `content`.
  */
 
 interface ArticleProps {
@@ -19,7 +16,6 @@ interface ArticleProps {
   content: ReactNode
   /** `note` pages show the note kind next to the date. */
   kind?: string
-  vtName: string
 }
 
 function Article({
@@ -29,13 +25,9 @@ function Article({
   description,
   content,
   kind,
-  vtName,
 }: ArticleProps) {
   return (
-    <article
-      className="max-w-3xl mx-auto"
-      style={{ viewTransitionName: vtName } as CSSProperties}
-    >
+    <article className="max-w-3xl mx-auto">
       <div className="mb-1">
         <time
           className="font-mono text-sm"
@@ -79,7 +71,7 @@ function Article({
           Thanks for reading! If you want to see future content, you can follow
           me{' '}
           <a
-            className="text-[var(--link)] hover:opacity-80 transition-opacity"
+            className="text-[var(--link)] hover:opacity-80"
             href="https://twitter.com/maxleiter"
             target="_blank"
             rel="noopener noreferrer"
@@ -87,10 +79,7 @@ function Article({
             on X
           </a>{' '}
           or subscribe to my{' '}
-          <a
-            className="text-[var(--link)] hover:opacity-80 transition-opacity"
-            href="/feed.xml"
-          >
+          <a className="text-[var(--link)] hover:opacity-80" href="/feed.xml">
             RSS feed
           </a>
           .
@@ -135,7 +124,6 @@ export function BlogPostPage({
         dateISO={dateISO}
         description={description}
         content={content}
-        vtName={transitionName('blog', slug)}
       />
     </PageShell>
   )
@@ -172,7 +160,6 @@ export function NotePage({
         description={description}
         content={content}
         kind={kind}
-        vtName={transitionName('note', slug)}
       />
     </PageShell>
   )

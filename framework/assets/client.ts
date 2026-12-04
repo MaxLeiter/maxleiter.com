@@ -12,8 +12,8 @@ import * as esbuild from 'esbuild'
  *
  * Three esbuild runs, because the three want different things. The islands
  * share preact through `splitting`. The router is one file with no chunks: in
- * the islands' build it shared a 200-byte chunk with the desktop, and every
- * page paid a second round trip to discover it. The runtime is an IIFE,
+ * the islands' build any import it shared would become a chunk, and every
+ * page would pay a second round trip to discover it. The runtime is an IIFE,
  * inlined as a classic script.
  */
 

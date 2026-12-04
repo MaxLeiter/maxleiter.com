@@ -30,16 +30,13 @@ export function WindowToolbar({
         className="flex items-center gap-2 text-sm font-mono text-[var(--gray)]"
         aria-label="Breadcrumb"
       >
-        <a href="/" className="hover:text-[var(--fg)] transition-colors">
+        <a href="/" className="hover:text-[var(--fg)]">
           ~
         </a>
         {segments.map((segment, index) => (
           <div key={index} className="flex items-center gap-2">
             <span>/</span>
-            <a
-              href={segment.href}
-              className="hover:text-[var(--fg)] transition-colors"
-            >
+            <a href={segment.href} className="hover:text-[var(--fg)]">
               {segment.name}
             </a>
           </div>

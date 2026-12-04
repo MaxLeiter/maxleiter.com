@@ -1,6 +1,6 @@
-import type { CSSProperties, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import {
-  ExternalLinkIcon,
+  AliasIcon,
   FileIcon,
   FolderIconDefault,
 } from '@components/desktop/icons'
@@ -12,15 +12,10 @@ import {
   ThemeToggle,
   TwitterIcon,
 } from '@components/static/desktop-icons'
-import {
-  entryHref,
-  POPULAR_SLUGS,
-  type ListEntry,
-  type ProjectCard,
-} from '@lib/types'
+import { POPULAR_SLUGS, type ListEntry, type ProjectCard } from '@lib/types'
+import { PostRow, ProjectList } from '@components/desktop/rows'
 import { windowStyles } from '@lib/window-styles'
 import { FOLDERS } from '@islands/desktop/data'
-import { transitionName } from '@framework/shared/transitions'
 
 /**
  * The resting desktop: menubar, icon grid and the two widgets.
@@ -46,28 +41,20 @@ interface DesktopItem {
   section?: string
 }
 
-const ICON_COLOR: CSSProperties = { color: 'var(--fg)', opacity: 0.8 }
-
 function DesktopIcon({ item }: { item: DesktopItem }) {
   const content = (
-    <div className="flex flex-col items-center gap-2 3xl:gap-3 p-3 3xl:p-4 rounded-lg transition-colors [transition-duration:.2s] cursor-pointer relative">
-      <div
-        className="h-12 3xl:h-16 flex items-center justify-center transition-colors 3xl:scale-125"
-        style={ICON_COLOR}
-      >
-        {item.icon}
-      </div>
-      <span
-        className="text-xs 3xl:text-sm font-mono text-center truncate w-16 3xl:w-20"
-        style={ICON_COLOR}
-      >
-        {item.name}
-      </span>
-      {item.external && (
-        <div className="absolute top-1 right-1 3xl:top-2 3xl:right-2">
-          <ExternalLinkIcon />
+    <div className="group flex flex-col items-center gap-2 3xl:gap-3 p-3 3xl:p-4 cursor-pointer">
+      <div className="h-12 3xl:h-16 flex items-center 3xl:scale-125">
+        <div className="relative">
+          <div className="opacity-80 group-hover:opacity-100">{item.icon}</div>
+          {item.external && <AliasIcon />}
         </div>
-      )}
+      </div>
+      <span className="w-16 3xl:w-20 flex justify-center text-xs 3xl:text-sm font-mono">
+        <span className="px-1 opacity-80 group-hover:opacity-100 group-hover:bg-(--fg) group-hover:text-(--bg)">
+          {item.name}
+        </span>
+      </span>
     </div>
   )
 
@@ -130,211 +117,97 @@ const ITEMS: DesktopItem[] = [
   },
 ]
 
-const CARD_CLASS =
-  'block px-4 3xl:px-5 py-3 3xl:py-4 hover:bg-black/5 dark:hover:bg-white/5 transition-colors group'
-const FOOTER_CLASS =
-  'block px-4 3xl:px-5 py-2 3xl:py-3 text-center text-xs 3xl:text-sm font-mono text-[var(--gray)] hover:text-[var(--fg)] hover:bg-black/5 dark:hover:bg-white/5 transition-colors border-t border-[var(--border-color)]'
-const WIDGET_CLASS =
-  'border border-[var(--border-color)] rounded-lg overflow-hidden backdrop-blur-sm'
-const WIDGET_BG: CSSProperties = { backgroundColor: 'var(--bg-widget)' }
-const WIDGET_HEAD_CLASS =
-  'border-b border-[var(--border-color)] px-4 3xl:px-5 py-3 3xl:py-4'
-const WIDGET_TITLE_CLASS =
-  'text-xs 3xl:text-sm font-mono font-semibold text-[var(--fg)] uppercase'
-
-function PostRow({ post }: { post: ListEntry }) {
-  const external = post.isThirdParty
-  const href = entryHref(post)
-
-  const body = (
-    <>
-      <h3 className="text-sm 3xl:text-base font-mono text-[var(--fg)] group-hover:text-[var(--gray)] transition-colors mb-1">
-        {post.title}
-      </h3>
-      <p className="text-xs 3xl:text-sm text-[var(--gray)]">
-        {post.date}
-        {external && <span className="ml-2 opacity-50">· external</span>}
-        {post.type === 'note' && (
-          <span className="ml-2 opacity-50">· note</span>
-        )}
-      </p>
-    </>
-  )
-
-  if (external) {
-    return (
-      <li>
-        <a
-          href={href}
-          target="_blank"
-          rel="noopener noreferrer"
-          className={CARD_CLASS}
-        >
-          {body}
-        </a>
-      </li>
-    )
-  }
-
+/** Dressed as a window, from the title bar to the status bar that opens it. */
+function Widget({
+  title,
+  section,
+  shown,
+  total,
+  children,
+}: {
+  title: string
+  section: string
+  shown: number
+  total: number
+  children: ReactNode
+}) {
   return (
-    <li>
+    <section className="border border-(--border-color) rounded-lg overflow-hidden font-mono text-xs 3xl:text-sm text-(--gray)">
+      <h2 className="px-4 3xl:px-5 py-2 3xl:py-3 border-b border-(--border-color) bg-[var(--lightest-gray)] text-(--fg)">
+        {title}/
+      </h2>
+      {children}
       <a
-        href={href}
-        className={CARD_CLASS}
-        data-track="blog_click"
-        data-slug={post.slug}
-        data-vt-name={transitionName(
-          post.type === 'note' ? 'note' : 'blog',
-          post.slug,
-        )}
+        href={`/${section}`}
+        className="flex justify-between mt-2 px-4 3xl:px-5 py-2 3xl:py-3 border-t border-(--border-color) hover:text-(--fg) hover:bg-(--lighter-gray)"
+        data-track="nav_click"
+        data-section={section}
+        data-source="widget"
       >
-        {body}
+        <span>
+          {shown} of {total}
+        </span>
+        <span>all {title} →</span>
       </a>
-    </li>
+    </section>
   )
 }
 
-function WidgetRecentPosts({
-  posts,
-  recentLimit = 3,
-}: {
-  posts: ListEntry[]
-  recentLimit?: number
-}) {
+function PostGroup({ name, posts }: { name: string; posts: ListEntry[] }) {
+  return (
+    <>
+      <h3 className="px-4 3xl:px-5 pt-3 3xl:pt-4 pb-1">{name}/</h3>
+      <ul data-windows>
+        {posts.map((post) => (
+          <PostRow
+            key={post.slug}
+            post={post}
+            heading="h3"
+            data={
+              post.isThirdParty
+                ? undefined
+                : { 'data-track': 'blog_click', 'data-slug': post.slug }
+            }
+          />
+        ))}
+      </ul>
+    </>
+  )
+}
+
+function WidgetRecentPosts({ posts }: { posts: ListEntry[] }) {
   const popular = POPULAR_SLUGS.map((slug) =>
     posts.find((post) => post.slug === slug && !post.isThirdParty),
   ).filter((post): post is ListEntry => post !== undefined)
 
   const recent = posts
     .filter((post) => !POPULAR_SLUGS.includes(post.slug) || post.isThirdParty)
-    .slice(0, recentLimit)
+    .slice(0, 6)
 
   return (
-    <div className={WIDGET_CLASS} style={WIDGET_BG}>
-      <div className={WIDGET_HEAD_CLASS}>
-        <h2 className={WIDGET_TITLE_CLASS}>Writing</h2>
-      </div>
-
-      <div className="px-4 3xl:px-5 pt-3 3xl:pt-4 pb-1">
-        <h3 className="text-xs font-mono text-[var(--gray)]">popular/</h3>
-      </div>
-      <ul className="divide-y divide-[var(--border-color)]" data-windows>
-        {popular.map((post) => (
-          <PostRow key={post.slug} post={post} />
-        ))}
-      </ul>
-
-      <div className="px-4 3xl:px-5 pt-3 3xl:pt-4 pb-1 border-t border-[var(--border-color)]">
-        <h3 className="text-xs font-mono text-[var(--gray)]">recent/</h3>
-      </div>
-      <ul className="divide-y divide-[var(--border-color)]" data-windows>
-        {recent.map((post) => (
-          <PostRow key={post.slug} post={post} />
-        ))}
-      </ul>
-
-      <a
-        href="/blog"
-        className={FOOTER_CLASS}
-        data-track="nav_click"
-        data-section="blog"
-        data-source="widget"
-      >
-        View all posts →
-      </a>
-    </div>
-  )
-}
-
-function ProjectLinkIcon() {
-  return (
-    <svg
-      height="14"
-      width="14"
-      strokeLinejoin="round"
-      viewBox="0 0 16 16"
-      className="text-[var(--gray)] group-hover:text-[var(--fg)] transition-colors"
+    <Widget
+      title="writing"
+      section="blog"
+      shown={popular.length + recent.length}
+      total={posts.length}
     >
-      <path
-        fillRule="evenodd"
-        d="M13.5 10.25v3q-.02.23-.25.25H2.75a.25.25 0 0 1-.25-.25V2.75c0-.14.11-.25.25-.25H6.5V1H2.75C1.78 1 1 1.78 1 2.75v10.5c0 .97.78 1.75 1.75 1.75h10.5c.97 0 1.75-.78 1.75-1.75V9.5h-1.5zM9 1h5.25c.41 0 .75.34.75.75V7h-1.5V3.56L8.53 8.53 8 9.06 6.94 8l.53-.53 4.97-4.97H9z"
-        fill="currentColor"
-      />
-    </svg>
+      <PostGroup name="popular" posts={popular} />
+      <PostGroup name="recent" posts={recent} />
+    </Widget>
   )
 }
 
-function WidgetTopProjects({
-  projects,
-  limit = 5,
-}: {
-  projects: ProjectCard[]
-  limit?: number
-}) {
+function WidgetTopProjects({ projects }: { projects: ProjectCard[] }) {
+  const top = projects.slice(0, 6)
   return (
-    <div className={WIDGET_CLASS} style={WIDGET_BG}>
-      <div className={WIDGET_HEAD_CLASS}>
-        <h2 className={WIDGET_TITLE_CLASS}>Projects</h2>
-      </div>
-      <ul className="divide-y divide-[var(--border-color)]">
-        {projects.slice(0, limit).map((project) => {
-          const linked = Boolean(project.link) && project.link !== '#'
-          const body = (
-            <>
-              <div className="flex items-start justify-between gap-2 mb-1">
-                <h3 className="text-sm 3xl:text-base font-mono text-[var(--fg)] group-hover:text-[var(--gray)] transition-colors flex-1">
-                  {project.name}
-                </h3>
-                {linked && <ProjectLinkIcon />}
-              </div>
-              <p className="text-xs 3xl:text-sm text-[var(--gray)] mb-2">
-                {project.description}
-              </p>
-              {project.tech && project.tech.length > 0 && (
-                <div className="flex flex-wrap gap-1 3xl:gap-1.5">
-                  {project.tech.map((tech) => (
-                    <span
-                      key={tech}
-                      className="inline-block px-1.5 3xl:px-2 py-0.5 3xl:py-1 text-xs 3xl:text-sm bg-black/10 dark:bg-white/10 text-[var(--gray)] rounded border border-[var(--border-color)]"
-                    >
-                      {tech}
-                    </span>
-                  ))}
-                </div>
-              )}
-            </>
-          )
-
-          return (
-            <li key={project.id}>
-              {linked ? (
-                <a
-                  className={CARD_CLASS}
-                  href={project.link}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  data-track="project_click"
-                  data-project={project.id}
-                >
-                  {body}
-                </a>
-              ) : (
-                <div className={CARD_CLASS}>{body}</div>
-              )}
-            </li>
-          )
-        })}
-      </ul>
-      <a
-        href="/projects"
-        className={FOOTER_CLASS}
-        data-track="nav_click"
-        data-section="projects"
-        data-source="widget"
-      >
-        View all projects →
-      </a>
-    </div>
+    <Widget
+      title="projects"
+      section="projects"
+      shown={top.length}
+      total={projects.length}
+    >
+      <ProjectList projects={top} widget />
+    </Widget>
   )
 }
 
@@ -365,7 +238,7 @@ export function DesktopChrome({
           <button
             type="button"
             data-open-palette
-            className="text-(--gray) hover:text-(--fg) transition-colors p-1"
+            className="text-(--gray) hover:text-(--fg) p-1"
             aria-label="Search (⌘K)"
             title="Search (⌘K)"
           >
@@ -383,14 +256,14 @@ export function DesktopChrome({
             aria-label="Desktop applications"
             data-windows
           >
-            <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-4 xl:grid-cols-5 gap-8 3xl:gap-12 w-fit">
+            <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-3 xl:grid-cols-5 gap-8 3xl:gap-12 w-fit">
               {ITEMS.map((item) => (
                 <DesktopIcon key={item.id} item={item} />
               ))}
             </div>
           </nav>
 
-          <aside className="grid grid-cols-1 lg:grid-cols-2 gap-6 lg:gap-8 3xl:gap-10 max-w-6xl 3xl:max-w-7xl items-start">
+          <aside className="grid grid-cols-1 lg:grid-cols-[4fr_3fr] gap-6 lg:gap-8 3xl:gap-10 max-w-6xl 3xl:max-w-7xl items-start">
             <WidgetRecentPosts posts={posts} />
             <WidgetTopProjects projects={projects} />
           </aside>

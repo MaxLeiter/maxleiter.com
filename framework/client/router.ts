@@ -12,8 +12,6 @@
  * listener that sends them here, belong to `runtime.ts`.
  */
 
-import { isNameLive, transitionNameForUrl } from '../shared/transitions'
-
 type Routable = (target: EventTarget | null) => HTMLAnchorElement | undefined
 
 /** Must match DESKTOP_MIN_WIDTH in app/islands/desktop/data.ts. */
@@ -62,7 +60,7 @@ function request(path: string, priority?: RequestPriority) {
 /**
  * Whether fetching `link` ahead of its click could pay off. Not for Data
  * Saver or 2g readers, not for the page already on screen, and not for the
- * desktop's icons and cards, which open an `/embed` in a window instead of
+ * desktop's icons and rows, which open an `/embed` in a window instead of
  * navigating once the screen is wide enough to have windows.
  */
 function worthPrefetching(link: HTMLAnchorElement): boolean {
@@ -192,7 +190,7 @@ export function install(
   routable: Routable,
   teardown: () => void,
   setup: () => void,
-): (url: string, source: Element) => Promise<void> {
+): (url: string) => Promise<void> {
   // Only where there is no hover. A mouse announces its target a good deal
   // more than a round trip ahead, so fetching every visible link buys nothing.
   const observeLinks = () => {
@@ -209,8 +207,8 @@ export function install(
    */
   let navSeq = 0
 
-  /** `source` is the clicked link; a history replay has none. */
-  async function navigate(url: string, source?: Element): Promise<void> {
+  /** `push` is a link click; a history replay is already at its URL. */
+  async function navigate(url: string, push?: boolean): Promise<void> {
     const seq = ++navSeq
     const path = new URL(url).pathname
     const html = await request(path)
@@ -224,67 +222,40 @@ export function install(
     if (shellId(doc)?.content !== shellId(document)?.content) {
       // Assigning the URL the address bar already shows would not reload when
       // it carries a hash, which a history replay's can.
-      if (source) location.href = url
+      if (push) location.href = url
       else location.reload()
       return
     }
 
-    // Hands the outgoing name to the element the reader actually clicked, so a
-    // card morphs into the article it opens. It stands down when something
-    // already holds that name, which is how the desktop's open post window
-    // wins over the card behind it: two holders cancel the transition.
-    const card = source?.closest<HTMLElement>('[data-vt-name]')
-    const name = card?.dataset.vtName
-    const claimed =
-      name && name === transitionNameForUrl(url) && !isNameLive(name) && card
-    if (claimed) claimed.style.viewTransitionName = name
-
-    const swap = () => {
-      if (claimed) claimed.style.viewTransitionName = ''
-      if (seq !== navSeq) return
-      if (source) saveScroll()
-      // Islands go first: their unmount has to run while the DOM they
-      // hydrated is still attached.
-      teardown()
-      linkObserver.disconnect()
-      swapHead(doc)
-      // The palette is shell: a partial has none, and this one stays.
-      const palette = document.querySelector('[data-island=palette]') as Element
-      document.body.replaceChildren(...doc.body.childNodes, palette)
-      // A <video> parsed inside the inert DOMParser document does not get a
-      // working load when adopted in Firefox ("No video with supported
-      // format"), and calling load() on it aborts that first attempt, which
-      // leaves "playback aborted due to a network error" in the controls. A
-      // clone created here, in the live document, runs source selection
-      // exactly once on insertion.
-      for (const video of document.querySelectorAll('video')) {
-        video.replaceWith(video.cloneNode(true))
-      }
-      if (source) history.pushState(null, '', url)
-      rendered = path
-      setup()
-      observeLinks()
-      restoreScroll(history.state?.scroll)
-      // A swap leaves focus on the body with the clicked link gone. Focusing
-      // the new main region resumes keyboard order there and makes screen
-      // readers announce the page change.
-      const region = document.querySelector('main') ?? document.body
-      region.tabIndex = -1
-      region.focus({ preventScroll: true })
+    if (push) saveScroll()
+    // Islands go first: their unmount has to run while the DOM they
+    // hydrated is still attached.
+    teardown()
+    linkObserver.disconnect()
+    swapHead(doc)
+    // The palette is shell: a partial has none, and this one stays.
+    const palette = document.querySelector('[data-island=palette]') as Element
+    document.body.replaceChildren(...doc.body.childNodes, palette)
+    // A <video> parsed inside the inert DOMParser document does not get a
+    // working load when adopted in Firefox ("No video with supported
+    // format"), and calling load() on it aborts that first attempt, which
+    // leaves "playback aborted due to a network error" in the controls. A
+    // clone created here, in the live document, runs source selection
+    // exactly once on insertion.
+    for (const video of document.querySelectorAll('video')) {
+      video.replaceWith(video.cloneNode(true))
     }
-
-    // No transition for back/forward on a phone: the browser already animates
-    // the swipe, and a morph on top of it reads as the page lurching.
-    if (
-      !document.startViewTransition ||
-      !(source || wide.matches) ||
-      matchMedia('(prefers-reduced-motion: reduce)').matches
-    ) {
-      return swap()
-    }
-    // A skipped transition -- a background tab, a second one starting on top
-    // of this one -- rejects `ready`. The swap runs either way.
-    document.startViewTransition(swap).ready.catch(() => undefined)
+    if (push) history.pushState(null, '', url)
+    rendered = path
+    setup()
+    observeLinks()
+    restoreScroll(history.state?.scroll)
+    // A swap leaves focus on the body with the clicked link gone. Focusing
+    // the new main region resumes keyboard order there and makes screen
+    // readers announce the page change.
+    const region = document.querySelector('main') ?? document.body
+    region.tabIndex = -1
+    region.focus({ preventScroll: true })
   }
 
   // This router restores scroll itself. Left on `auto`, the browser also
@@ -292,11 +263,22 @@ export function install(
   // the two restorations fight as a visible double-jump.
   history.scrollRestoration = 'manual'
 
-  // A native `#fragment` jump leaves this history entry too, without a swap.
+  let first: Element | undefined
   addEventListener(
     'click',
     (event) => {
-      if ((event.target as Element).closest?.('a')?.hash) saveScroll()
+      const target = event.target as Element
+      const link = target.closest?.('a')
+      if (event.detail < 2) {
+        first = target
+        // A native `#fragment` jump leaves this history entry too.
+        if (link?.hash) saveScroll()
+      } else if (link?.href || !first?.isConnected) {
+        // The second half of a double-click whose first half put something
+        // else under the pointer: a new page, or what a closed window hid.
+        event.preventDefault()
+        event.stopPropagation()
+      }
     },
     true,
   )
@@ -331,5 +313,5 @@ export function install(
   if (document.readyState === 'complete') observeLinks()
   else addEventListener('load', observeLinks)
 
-  return navigate
+  return (url) => navigate(url, true)
 }

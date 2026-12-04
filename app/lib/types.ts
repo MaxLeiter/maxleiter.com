@@ -34,7 +34,8 @@ export interface ProjectCard {
   name: string
   description: string
   link: string
-  tech: string[]
+  /** `2021`, `2022–2023` or `2016–now`. */
+  years: string
 }
 
 /** The minimum an entry needs for `entryHref` to place it. */

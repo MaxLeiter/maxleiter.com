@@ -281,7 +281,7 @@ export default function Calculator() {
       <button
         type="button"
         onClick={() => setShowInfo(!showInfo)}
-        className="absolute top-2 right-2 z-10 w-6 h-6 rounded-full bg-[var(--lightest-gray)] hover:bg-[var(--gray)] flex items-center justify-center text-[var(--gray)] hover:text-[var(--fg)] transition-colors text-sm"
+        className="absolute top-2 right-2 z-10 w-6 h-6 rounded-full bg-[var(--lightest-gray)] hover:bg-[var(--gray)] flex items-center justify-center text-[var(--gray)] hover:text-[var(--fg)] text-sm"
         aria-label="Info about KnightOS"
       >
         i
@@ -355,7 +355,7 @@ export default function Calculator() {
           <button
             type="button"
             onClick={() => setShowKeyboard(!showKeyboard)}
-            className="w-full mb-2 px-3 py-2 bg-[var(--lightest-gray)] hover:bg-[var(--gray)] text-[var(--fg)] rounded text-sm transition-colors border border-[var(--border-color)]"
+            className="w-full mb-2 px-3 py-2 bg-[var(--lightest-gray)] hover:bg-[var(--gray)] text-[var(--fg)] rounded text-sm border border-[var(--border-color)]"
           >
             {showKeyboard ? '▼ Hide Keyboard' : '▲ Show Keyboard'}
           </button>

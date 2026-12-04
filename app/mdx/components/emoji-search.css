@@ -378,7 +378,7 @@
   border: 1px solid var(--light-gray);
   border-radius: var(--radius);
   cursor: pointer;
-  transition: border-color var(--transition);
+  transition: border-color 0.1s ease-in-out;
 }
 
 .es-button:hover {

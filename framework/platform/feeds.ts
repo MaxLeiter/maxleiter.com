@@ -195,15 +195,12 @@ function searchIndex(ctx: BuildContext): SearchIndexItem[] {
     }
   })
 
-  const projects = ctx.projects.map((project) => {
-    const link = project.href || '#'
-    return {
-      type: 'project' as const,
-      title: project.title,
-      href: link !== '#' ? link : '/projects',
-      external: link.startsWith('http'),
-    }
-  })
+  const projects = ctx.projects.map(({ title, href }) => ({
+    type: 'project' as const,
+    title,
+    href,
+    external: href.startsWith('http'),
+  }))
 
   return [...entries, ...projects]
 }

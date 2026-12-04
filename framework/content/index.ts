@@ -272,7 +272,7 @@ const PROJECTS: Project[] = [
       'Self-hosted, always-on IRC client built with Node.js, Vue, and other web technologies.',
     href: 'https://github.com/thelounge/thelounge',
     role: 'Maintainer',
-    years: ['2016', 'present'],
+    years: ['2016', 'now'],
     type: 'project',
   },
   {
@@ -320,7 +320,7 @@ const PROJECTS: Project[] = [
   {
     title: 'v0',
     description:
-      'I co-created v0.app with with Shu Ding, Jared Palmer, and shadcn while on the AI team at Vercel.',
+      'I co-created v0.app with Shu Ding, Jared Palmer, and shadcn while on the AI team at Vercel.',
     href: 'https://v0.app',
     role: 'Developer',
     years: ['2023', '2026'],
@@ -357,7 +357,7 @@ const yearBound = (
 
 /** An in-progress project sorts above every finished one. */
 const latestYear = (years: string[]): number =>
-  years.includes('present') ? Infinity : yearBound(years, Math.max)
+  years.includes('now') ? Infinity : yearBound(years, Math.max)
 
 const earliestYear = (years: string[]): number => yearBound(years, Math.min)
 
@@ -375,14 +375,14 @@ function projectId(project: Project): string {
   return project.title.toLowerCase().replace(/[^a-z0-9]+/g, '-')
 }
 
-/** The loaded record flattened into the card the pages and the island render. */
+/** The loaded record flattened into what the pages render. */
 export function toProjectCard(project: Project): ProjectCard {
   return {
     id: projectId(project),
     name: project.title,
     description: project.description,
-    link: project.href || '#',
-    tech: project.years || [],
+    link: project.href,
+    years: project.years.join('–'),
   }
 }
 

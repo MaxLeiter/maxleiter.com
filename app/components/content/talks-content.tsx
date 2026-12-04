@@ -1,4 +1,4 @@
-import { ListCard } from '@components/desktop/list-card'
+import { FileRow, PAGE_LIST } from '@components/desktop/rows'
 
 export interface Talk {
   id: string
@@ -147,15 +147,14 @@ export function TalksContent() {
       </h1>
       <p className="mb-8 text-[var(--gray)]">Talks I like.</p>
 
-      <ul className="space-y-2">
+      <ul className={PAGE_LIST}>
         {TALKS.map((talk) => (
-          <ListCard
+          <FileRow
             key={talk.id}
             href={`https://www.youtube.com/watch?v=${talk.videoId}`}
             title={talk.title}
-            description={`${talk.channel} · ${talk.duration}`}
-            external
-            icon={false}
+            description={talk.channel}
+            column={talk.duration.padStart(7)}
           />
         ))}
       </ul>

@@ -61,7 +61,7 @@ export function ThemeToggle() {
     <button
       type="button"
       data-theme-toggle
-      className="text-[var(--gray)] hover:text-[var(--fg)] transition-colors p-1"
+      className="text-[var(--gray)] hover:text-[var(--fg)] p-1"
       aria-label="Toggle theme"
     >
       <svg
