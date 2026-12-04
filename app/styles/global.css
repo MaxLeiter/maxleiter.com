@@ -261,6 +261,8 @@ article a:hover {
   color: var(--link);
 }
 
+/* The router focuses `main` after a swap; it is a landing spot, not a control. */
+main,
 summary {
   outline: none;
 }
